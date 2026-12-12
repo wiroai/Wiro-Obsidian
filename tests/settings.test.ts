@@ -8,21 +8,21 @@ import { fileSlot } from '../src/wiro/slots';
 test('normalizeSettings keeps values of the right type only', () => {
 	assert.deepEqual(normalizeSettings(null), defaultSettings());
 	const settings = normalizeSettings({
-		features: { image: { model: 'openai/gpt-image-2', extraParams: '{"seed": 1}' }, video: { model: 42 } },
+		features: { image: { model: 'openai/gpt-image-2-6-sunburst', extraParams: '{"seed": 1}' }, video: { model: 42 } },
 		speechPlainText: false,
 		imageFolder: 42,
 		transcriptStyle: 'quote',
-		modelOptions: { 'openai/gpt-image-2': { ratio: '16:9', quality: 3 }, broken: 'x' },
+		modelOptions: { 'openai/gpt-image-2-6-sunburst': { ratio: '16:9', quality: 3 }, broken: 'x' },
 		history: [{ at: 1, label: 'Image generation', model: 'a/b', files: ['x.png', 3] }, { label: 'missing at' }],
 		unknown: true,
 	});
-	assert.equal(settings.features.image.model, 'openai/gpt-image-2');
+	assert.equal(settings.features.image.model, 'openai/gpt-image-2-6-sunburst');
 	assert.equal(settings.features.image.extraParams, '{"seed": 1}');
 	assert.equal(settings.features.video.model, defaultModel('video'));
 	assert.equal(settings.speechPlainText, false);
 	assert.equal(settings.imageFolder, '');
 	assert.equal(settings.transcriptStyle, 'quote');
-	assert.deepEqual(settings.modelOptions, { 'openai/gpt-image-2': { ratio: '16:9' } });
+	assert.deepEqual(settings.modelOptions, { 'openai/gpt-image-2-6-sunburst': { ratio: '16:9' } });
 	assert.deepEqual(settings.history, [{ at: 1, label: 'Image generation', model: 'a/b', files: ['x.png'] }]);
 	assert.ok(!('unknown' in settings));
 });

@@ -4,7 +4,7 @@ import type { SchemaCache } from '../schema-cache';
 import type { WiroSettings } from '../settings';
 import { markdownToSpeechText } from '../text/speech-text';
 import { priceLine, quote, type PriceQuote } from '../wiro/pricing';
-import { composeRunParams, defaultOption, isChoiceParam, sentenceCaseLabel, type ModelSchema, type ParamDef } from '../wiro/schema';
+import { billedParams, composeRunParams, defaultOption, isChoiceParam, sentenceCaseLabel, type ModelSchema, type ParamDef } from '../wiro/schema';
 import { slotsFor, type SlotName } from '../wiro/slots';
 
 /** The slots shown as quick options in the dialog, per feature. */
@@ -161,7 +161,7 @@ export class RunDialog extends Modal {
 			options: this.values,
 		});
 		this.current = this.schema
-			? quote(this.schema.pricing, params, { promptChars: text.length, mediaSeconds: this.options.mediaSeconds })
+			? quote(this.schema.pricing, billedParams(this.schema, params), { promptChars: text.length, mediaSeconds: this.options.mediaSeconds })
 			: null;
 		if (this.priceEl) {
 			this.priceEl.setText(this.current ? `Price: ${priceLine(this.current)}` : '');

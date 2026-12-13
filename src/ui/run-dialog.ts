@@ -4,7 +4,7 @@ import type { SchemaCache } from '../schema-cache';
 import type { WiroSettings } from '../settings';
 import { markdownToSpeechText } from '../text/speech-text';
 import { priceLine, quote, type PriceQuote } from '../wiro/pricing';
-import { composeRunParams, defaultOption, sentenceCaseLabel, type ModelSchema, type ParamDef } from '../wiro/schema';
+import { composeRunParams, defaultOption, isChoiceParam, sentenceCaseLabel, type ModelSchema, type ParamDef } from '../wiro/schema';
 import { slotsFor, type SlotName } from '../wiro/slots';
 
 /** The slots shown as quick options in the dialog, per feature. */
@@ -137,7 +137,7 @@ export class RunDialog extends Modal {
 		const named = slotsFor(schema).named;
 		const params = QUICK_SLOTS[this.options.feature]
 			.map((slot) => named[slot])
-			.filter((param): param is ParamDef => param?.type === 'select' && (param.options?.length ?? 0) > 1);
+			.filter((param): param is ParamDef => param !== undefined && isChoiceParam(param) && (param.options?.length ?? 0) > 1);
 		for (const param of params) {
 			const row = el.createDiv({ cls: 'wiro-dialog-option' });
 			row.createSpan({ cls: 'wiro-dialog-option-label', text: sentenceCaseLabel(param.label) });

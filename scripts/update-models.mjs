@@ -33,7 +33,7 @@ const MODELS = {
 	],
 	upscale: [
 		['wiro/image-restoration', 'Image Restoration'],
-		['wiroai/flux-upscaler', 'Flux Upscaler'],
+		['kandinskylab/kandinsky-imagesr-2-0', 'Kandinsky ImageSR 2.0'],
 	],
 	video: [
 		['bytedance/seedance-v1-pro-fast', 'Seedance 1 Pro Fast'],
@@ -46,8 +46,7 @@ const MODELS = {
 	speech: [
 		['elevenlabs/eleven-v4', 'Eleven v4'],
 		['elevenlabs/eleven-v4-turbo', 'Eleven v4 Turbo'],
-		['google/gemini-3-1-tts', 'Gemini 3.1 Flash TTS'],
-		['google/gemini-2-5-tts', 'Gemini 2.5 TTS'],
+		['google/gemini-3-8-flash-tts', 'Gemini 3.8 Flash TTS'],
 		['xiaomimimo/mimo-2-5-tts', 'MiMo 2.5 TTS'],
 	],
 	music: [
@@ -65,6 +64,8 @@ const MODELS = {
 };
 
 const FILE_TYPES = new Set(['fileinput', 'multifileinput', 'multifileinputdrop', 'combinefileinput']);
+// The plugin offers a multiselect as a single choice, like a select.
+const CHOICE_TYPES = new Set(['select', 'multiselect']);
 
 // Defaults of these types are sample inputs (prompts, file URLs), never settings.
 const NO_DEFAULT_TYPES = new Set([
@@ -98,8 +99,8 @@ function parameters(tool) {
 			if (!item?.id || !item?.type) continue;
 			const type = String(item.type);
 			// Keep what the plugin uses: required parameters get their defaults,
-			// select parameters become options, file parameters take uploads.
-			if (item.required !== true && type !== 'select' && !FILE_TYPES.has(type) && item.id !== 'prompt') continue;
+			// select and multiselect parameters become options, file parameters take uploads.
+			if (item.required !== true && !CHOICE_TYPES.has(type) && !FILE_TYPES.has(type) && item.id !== 'prompt') continue;
 			const param = {
 				id: String(item.id),
 				type,

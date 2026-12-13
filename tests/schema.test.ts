@@ -83,6 +83,44 @@ test('optionParams lists selects and hides format-only ones', () => {
 	);
 });
 
+test('a multiselect is one choice: its default is sent and it is offered as an option', () => {
+	// google/gemini-3-8-flash-tts takes its voice as a required multiselect.
+	const schema = parseToolDetail('google/gemini-3-8-flash-tts', {
+		result: true,
+		tool: [
+			{
+				parameters: [
+					{
+						items: [
+							{ id: 'prompt', type: 'textarea', required: true, defaultvalue: 'Good morning!' },
+							{
+								id: 'voice',
+								type: 'multiselect',
+								label: 'Voice',
+								required: true,
+								defaultvalue: 'achernar',
+								options: [
+									{ text: 'Achernar Female', value: 'achernar' },
+									{ text: 'Kore Female', value: 'kore' },
+								],
+							},
+							{ id: 'style', type: 'textarea', required: false, defaultvalue: '' },
+						],
+					},
+				],
+			},
+		],
+	});
+	assert.ok(schema);
+	assert.deepEqual(requiredDefaults(schema), { voice: 'achernar' });
+	assert.deepEqual(
+		optionParams(schema).map((param) => param.id),
+		['voice'],
+	);
+	assert.deepEqual(buildRunParams(schema, 'Hello', { voice: 'kore' }, {}), { voice: 'kore', prompt: 'Hello' });
+	assert.deepEqual(buildRunParams(schema, 'Hello', { voice: 'nobody' }, {}), { voice: 'achernar', prompt: 'Hello' });
+});
+
 test('buildRunParams: defaults, then saved options the model still offers, then extras, then the prompt', () => {
 	const schema = parseToolDetail('a/b', detail);
 	const params = buildRunParams(

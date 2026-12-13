@@ -8,14 +8,14 @@ import { embedFor } from '../vault/save';
 import { WiroClient } from '../wiro/client';
 import { errorMessage, TaskCancelledError } from '../wiro/errors';
 import { priceLine, quote } from '../wiro/pricing';
-import { composeRunParams, isFileParam, sentenceCaseLabel, textParamId, type ModelSchema, type ParamDef } from '../wiro/schema';
+import { composeRunParams, isChoiceParam, isFileParam, sentenceCaseLabel, textParamId, type ModelSchema, type ParamDef } from '../wiro/schema';
 import { fileKind, slotsFor } from '../wiro/slots';
 import { formatCost, runTask } from '../wiro/task';
 
 function fieldKind(param: ParamDef): FieldKind {
 	if (isFileParam(param)) return 'file';
 	if (param.type === 'textarea') return 'textarea';
-	if (param.type === 'select' && (param.options?.length ?? 0) > 0) return 'select';
+	if (isChoiceParam(param)) return 'select';
 	if (param.type === 'number' || param.type === 'float' || param.type === 'range') return 'number';
 	if (param.type === 'checkbox') return 'toggle';
 	return 'text';

@@ -8,7 +8,7 @@ import { embedFor } from '../vault/save';
 import { WiroClient } from '../wiro/client';
 import { errorMessage, TaskCancelledError } from '../wiro/errors';
 import { priceLine, quote } from '../wiro/pricing';
-import { composeRunParams, isChoiceParam, isFileParam, sentenceCaseLabel, textParamId, type ModelSchema, type ParamDef } from '../wiro/schema';
+import { billedParams, composeRunParams, isChoiceParam, isFileParam, sentenceCaseLabel, textParamId, type ModelSchema, type ParamDef } from '../wiro/schema';
 import { fileKind, slotsFor } from '../wiro/slots';
 import { formatCost, runTask } from '../wiro/task';
 
@@ -143,7 +143,7 @@ export async function openModelForm(host: JobHost, slug: string, editor: Editor,
 		price: (form) => {
 			const params = composeRunParams(schema, { text: null, values: form.values, files: filePlaceholders(form) });
 			const promptValue = form.values[prompt];
-			const result = quote(schema.pricing, params, { promptChars: typeof promptValue === 'string' ? promptValue.length : 0 });
+			const result = quote(schema.pricing, billedParams(schema, params), { promptChars: typeof promptValue === 'string' ? promptValue.length : 0 });
 			current = result.label === 'by run time' ? '' : result.label;
 			return `Price: ${priceLine(result)}`;
 		},

@@ -168,7 +168,7 @@ Only what a command needs is sent: the text above and the files you choose. To o
 
 - Requests go through Obsidian's `requestUrl`, which works on desktop and mobile. On desktop, the writing commands read the answer as a stream through Node's `https` module, so the text appears as it is written; the module is loaded only on desktop and only connects to `llm.wiro.ai`.
 - A run is a `POST /Run/{owner}/{model}` request. The plugin polls `Task/Detail` every few seconds until the task reaches `task_postprocess_end`, checks that `pexit` is `"0"` and saves the output files.
-- Required inputs you don't set get the defaults from the model's page, so a text-to-image or text-to-speech model needs only the prompt. Prices are worked out from the model's price table in the catalog and the options you set.
+- Required inputs you don't set get the defaults from the model's page, so a text-to-image or text-to-speech model needs only the prompt. Prices are worked out from the model's price table in the catalog, the options you set and the defaults of the ones you leave.
 - A model run gives up after 15 minutes and stops the task. A workflow is checked every few seconds for up to 45 minutes; **Cancel** stops waiting, and the run keeps its results in your Wiro AI dashboard.
 - The key is read from Obsidian's keychain at run time and is never written to the vault. The plugin ships as one bundled `main.js` and loads no code from the network.
 

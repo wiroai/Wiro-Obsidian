@@ -7,7 +7,7 @@ import { RunDialog } from '../ui/run-dialog';
 import { embedFits, findEmbeds } from '../vault/embeds';
 import type { MediaKind } from '../vault/files';
 import { quote } from '../wiro/pricing';
-import { composeRunParams } from '../wiro/schema';
+import { billedParams, composeRunParams } from '../wiro/schema';
 
 /** What the media commands need from the plugin. */
 export interface MediaHost extends JobHost {
@@ -24,7 +24,7 @@ function priceLabel(host: MediaHost, feature: FeatureId, slug: string, text: str
 	const schema = host.schemas.peek(slug);
 	if (!schema) return undefined;
 	const params = composeRunParams(schema, { text, options: host.settings.modelOptions[slug] ?? {} });
-	const result = quote(schema.pricing, params, { promptChars: text?.length ?? 0, mediaSeconds });
+	const result = quote(schema.pricing, billedParams(schema, params), { promptChars: text?.length ?? 0, mediaSeconds });
 	return result.label === 'by run time' ? undefined : result.label;
 }
 

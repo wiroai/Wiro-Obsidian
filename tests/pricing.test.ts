@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { formatUsd, matchingRow, priceLine, quote, shortPrice, type PriceRow } from '../src/wiro/pricing';
-import { parsePriceRows, parsePricing } from '../src/wiro/schema';
+import { billedParams, composeRunParams, parsePriceRows, parsePricing, type ModelSchema } from '../src/wiro/schema';
 import catalogData from '../src/models.json';
 
 const nanoBanana: PriceRow[] = [
@@ -90,6 +90,43 @@ test('outputs, discounts, run time and set-when-it-ends', () => {
 	assert.equal(quote({ rows: [] }, {}).label, 'by run time');
 	assert.equal(quote({ rows: [{ price: 0, priceMethod: 'reported-price' }] }, {}).label, 'set when it ends');
 	assert.equal(quote({ rows: [{ price: 0, priceMethod: 'per-run' }] }, {}).label, 'Free');
+});
+
+test('an option left out is priced at its default, as the Run API fills it in', () => {
+	// kandinskylab/kandinsky-imagesr-2-0 prices each output by maxSize, an optional select with 4K as its default.
+	const schema: ModelSchema = {
+		slug: 'kandinskylab/kandinsky-imagesr-2-0',
+		params: [
+			{ id: 'inputImage', type: 'combinefileinput', label: 'Input Image', required: true, advanced: false, defaultValue: '' },
+			{
+				id: 'maxSize',
+				type: 'select',
+				label: 'Maximum Size',
+				required: false,
+				advanced: false,
+				defaultValue: '4K',
+				options: [
+					{ value: '2K', label: '2K (2048 px)' },
+					{ value: '4K', label: '4K (4096 px)' },
+					{ value: '8K', label: '8K (8192 px)' },
+				],
+			},
+		],
+		pricing: {
+			rows: [
+				{ inputs: { maxSize: '2K' }, price: 0.01, priceMethod: 'per-output-file' },
+				{ inputs: { maxSize: '4K' }, price: 0.02, priceMethod: 'per-output-file' },
+				{ inputs: { maxSize: '8K' }, price: 0.1, priceMethod: 'per-output-file' },
+			],
+		},
+	};
+	const sent = composeRunParams(schema, { text: null, files: { inputImage: ['https://example.com/a.png'] } });
+	assert.equal(sent.maxSize, undefined, 'the request itself still leaves the option to the Run API');
+	assert.equal(quote(schema.pricing, sent).label, 'by run time');
+	assert.equal(quote(schema.pricing, billedParams(schema, sent)).label, '$0.02');
+	const picked = composeRunParams(schema, { text: null, options: { maxSize: '8K' } });
+	assert.equal(quote(schema.pricing, billedParams(schema, picked)).label, '$0.10');
+	assert.deepEqual(billedParams(null, { a: 1 }), { a: 1 });
 });
 
 test('priceLine reads as one sentence', () => {

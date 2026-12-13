@@ -16,7 +16,7 @@ const MODELS = {
 	image: [
 		['google/nano-banana-2-1', 'Nano Banana 2.1'],
 		['google/nano-banana-pro', 'Nano Banana Pro'],
-		['openai/gpt-image-2', 'GPT Image 2'],
+		['openai/gpt-image-2-6-sunburst', 'GPT Image 2.6 Sunburst'],
 		['bytedance/seedream-v5-pro', 'Seedream 5 Pro'],
 		['black-forest-labs/flux-2-pro', 'FLUX.2 Pro'],
 		['wiro/flux-2-dev', 'FLUX.2 Dev'],
@@ -26,7 +26,7 @@ const MODELS = {
 	],
 	edit: [
 		['google/nano-banana-2-1', 'Nano Banana 2.1'],
-		['openai/gpt-image-2', 'GPT Image 2'],
+		['openai/gpt-image-2-6-sunburst', 'GPT Image 2.6 Sunburst'],
 		['bytedance/seedream-v5-pro', 'Seedream 5 Pro'],
 		['alibaba/qwen-image-3-0', 'Qwen Image 3.0'],
 		['alibaba/wan-2-7-image', 'Wan 2.7 Image'],

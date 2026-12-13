@@ -45,6 +45,8 @@ export type ParamValue = string | number | boolean;
 export const FILE_TYPES = new Set(['fileinput', 'multifileinput', 'multifileinputdrop', 'combinefileinput']);
 const TEXT_TYPES = new Set(['textarea', 'text']);
 const NUMBER_TYPES = new Set(['number', 'float', 'range']);
+/** Parameters offered as one pick from a list. A multiselect takes one value here too. */
+const CHOICE_TYPES = new Set(['select', 'multiselect']);
 
 /** Select parameters that only change the response format, not the result. */
 const HIDDEN_OPTIONS = new Set(['timestamps']);
@@ -179,6 +181,11 @@ export function isFileParam(param: ParamDef): boolean {
 	return FILE_TYPES.has(param.type);
 }
 
+/** A select or multiselect parameter with options to pick from. */
+export function isChoiceParam(param: ParamDef): boolean {
+	return CHOICE_TYPES.has(param.type) && (param.options?.length ?? 0) > 0;
+}
+
 /** The parameter that takes the prompt or the text to speak. */
 export function textParamId(schema: ModelSchema | null): string {
 	if (!schema) return 'prompt';
@@ -189,7 +196,7 @@ export function textParamId(schema: ModelSchema | null): string {
 }
 
 /**
- * Defaults for the required settings (selects, numbers, checkboxes), so a run
+ * Defaults for the required settings (selects, multiselects, numbers, checkboxes), so a run
  * that leaves them out still validates. The Run API fills optional parameters
  * itself, but answers "Request parameter [x] required" for missing required
  * ones. Text, JSON and file parameters are never filled in.
@@ -201,18 +208,16 @@ export function requiredDefaults(schema: ModelSchema): Record<string, ParamValue
 		if (NUMBER_TYPES.has(param.type)) {
 			const number = Number(param.defaultValue);
 			if (Number.isFinite(number)) result[param.id] = number;
-		} else if (param.type === 'select' || param.type === 'checkbox') {
+		} else if (CHOICE_TYPES.has(param.type) || param.type === 'checkbox') {
 			result[param.id] = param.defaultValue;
 		}
 	}
 	return result;
 }
 
-/** The select parameters shown as options in the settings tab. */
+/** The select and multiselect parameters shown as options in the settings tab. */
 export function optionParams(schema: ModelSchema): ParamDef[] {
-	return schema.params.filter(
-		(param) => param.type === 'select' && (param.options?.length ?? 0) > 0 && !HIDDEN_OPTIONS.has(param.id),
-	);
+	return schema.params.filter((param) => isChoiceParam(param) && !HIDDEN_OPTIONS.has(param.id));
 }
 
 /** The value a select option takes when the user has not picked one. */

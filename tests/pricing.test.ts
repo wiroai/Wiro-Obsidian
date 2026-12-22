@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { formatUsd, matchingRow, priceLine, quote, shortPrice, type PriceRow } from '../src/wiro/pricing';
-import { billedParams, composeRunParams, parsePriceRows, parsePricing, type ModelSchema } from '../src/wiro/schema';
+import { billedParams, composeRunParams, parsePriceRows, parsePricing, type ModelSchema, type ParamDef } from '../src/wiro/schema';
+import { FILE_STAND_IN, inputStandIn } from '../src/wiro/slots';
 import catalogData from '../src/models.json';
 
 const nanoBanana: PriceRow[] = [
@@ -90,6 +91,57 @@ test('outputs, discounts, run time and set-when-it-ends', () => {
 	assert.equal(quote({ rows: [] }, {}).label, 'by run time');
 	assert.equal(quote({ rows: [{ price: 0, priceMethod: 'reported-price' }] }, {}).label, 'set when it ends');
 	assert.equal(quote({ rows: [{ price: 0, priceMethod: 'per-run' }] }, {}).label, 'Free');
+});
+
+const imageFee = (price: number): PriceRow[] => [{ inputs: {}, price, priceMethod: 'per-output-file', priceInput: 0.01 }];
+
+test('each input image adds its price to every output file', () => {
+	const sixteen = Array.from({ length: 16 }, (_, index) => `${index}.png`);
+	const examples: [number, Record<string, unknown>, number][] = [
+		[0.006, { samples: '1' }, 0.006],
+		[0.006, { inputImage: ['a.png'], samples: '1' }, 0.016],
+		[0.006, { inputImage: ['a.png', 'b.png'], samples: 3 }, 0.078],
+		[0.025, { inputImage: ['a.png'], inputImageMask: ['m.png'], inputImageMarkup: ['k.png'], samples: '2' }, 0.07],
+		[0.025, { inputImage: ['a.png'], inputImageUrl: 'https://x.test/1.png,https://x.test/2.png', samples: '1' }, 0.055],
+		[0.025, { inputImage: ['', ' ', 'a.png'], samples: '1' }, 0.035],
+		[0.025, { inputImage: 'https://x.test/1.png', samples: '2' }, 0.07],
+		[0.025, { inputImage: ['a.png', 'a.png'], samples: '1' }, 0.045],
+		[0.05, { inputImage: ['a.png'], n: '4' }, 0.24],
+		[0.211, { inputImage: sixteen, samples: '10' }, 3.71],
+		[0.006, { inputImage: 'boat, final.png' }, 0.016],
+	];
+	for (const [price, params, charge] of examples) {
+		assert.equal(quote({ rows: imageFee(price) }, params).amount?.toFixed(6), charge.toFixed(6), JSON.stringify(params));
+	}
+	const plain: PriceRow[] = [{ inputs: {}, price: 0.03, priceMethod: 'per-output-file' }];
+	assert.deepEqual(quote({ rows: plain }, { inputImage: ['a.png', 'b.png'], samples: '2' }), {
+		amount: 0.06,
+		approximate: false,
+		label: '$0.06',
+		note: '$0.03 per output file, $0.06 for 2 output files.',
+	});
+});
+
+test('the price line says what the input images add', () => {
+	const line = (params: Record<string, unknown>, discountPercent?: number): string => priceLine(quote({ rows: imageFee(0.006), discountPercent }, params));
+	assert.equal(line({}), '$0.006 per output file. Each input image adds $0.01 to every output file.');
+	assert.equal(line({ inputImage: ['a.png'] }), '$0.016 per output file. This includes $0.01 for 1 input image, which adds $0.01 to every output file.');
+	const two = { inputImage: ['a.png', 'b.png'], samples: 3 };
+	assert.equal(line(two), '$0.078. $0.026 per output file, $0.078 for 3 output files. This includes $0.06 for 2 input images. Each adds $0.01 to every output file.');
+	assert.equal(line(two, 50), '$0.039. $0.013 per output file, $0.039 for 3 output files. This includes $0.03 for 2 input images. Each adds $0.005 to every output file.');
+});
+
+test('the price counts the chosen files before they are uploaded', () => {
+	const file = (id: string, type: string): ParamDef => ({ id, type, label: id, required: false, advanced: false, defaultValue: '' });
+	const schema: ModelSchema = {
+		slug: 'mock/edit',
+		params: [file('inputImage', 'combinefileinput'), file('inputImageMask', 'fileinput'), file('inputImageMultiple', 'multifileinput')],
+		pricing: { rows: imageFee(0.006) },
+	};
+	const label = (files: Record<string, string[]>): string => quote(schema.pricing, composeRunParams(schema, { text: null, files })).label;
+	assert.equal(label(inputStandIn(schema, 'image')), '$0.016', 'the embedded image of Edit image');
+	assert.equal(label(inputStandIn(schema, undefined)), '$0.006', 'a feature that takes no file');
+	assert.equal(label({ inputImageMultiple: [FILE_STAND_IN, FILE_STAND_IN], inputImageMask: [FILE_STAND_IN] }), '$0.026', 'the files of a form');
 });
 
 test('an option left out is priced at its default, as the Run API fills it in', () => {

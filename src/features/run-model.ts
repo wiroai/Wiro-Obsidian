@@ -9,7 +9,7 @@ import { WiroClient } from '../wiro/client';
 import { errorMessage, TaskCancelledError } from '../wiro/errors';
 import { priceLine, quote } from '../wiro/pricing';
 import { billedParams, composeRunParams, isChoiceParam, isFileParam, sentenceCaseLabel, textParamId, type ModelSchema, type ParamDef } from '../wiro/schema';
-import { fileKind, slotsFor } from '../wiro/slots';
+import { FILE_STAND_IN, fileKind, slotsFor } from '../wiro/slots';
 import { formatCost, runTask } from '../wiro/task';
 
 function fieldKind(param: ParamDef): FieldKind {
@@ -56,7 +56,7 @@ function filePlaceholders(form: FormValues): Record<string, string[]> {
 	const files: Record<string, string[]> = {};
 	for (const key of new Set([...Object.keys(form.files), ...Object.keys(form.urls)])) {
 		const count = (form.files[key]?.length ?? 0) + (form.urls[key]?.length ?? 0);
-		if (count > 0) files[key] = Array.from({ length: count }, () => 'file');
+		if (count > 0) files[key] = Array.from({ length: count }, () => FILE_STAND_IN);
 	}
 	return files;
 }

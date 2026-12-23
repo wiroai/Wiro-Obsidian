@@ -217,6 +217,32 @@ test('an option left out is priced at its default, as the Run API fills it in', 
 	assert.deepEqual(billedParams(null, { a: 1 }), { a: 1 });
 });
 
+test('a number or a switch left out is priced at its default too', () => {
+	const model = (item: Record<string, unknown>, inputs: Record<string, unknown>[]): ModelSchema => {
+		const items = [{ id: 'prompt', type: 'textarea', label: 'Prompt', required: true, defaultvalue: 'A red boat' }, item];
+		const dynamicprice = inputs.map((row, index) => ({ inputs: row, price: 0.02 * (index + 1), priceMethod: 'per-run' }));
+		const schema = parseToolDetail('mock/image', { tool: [{ parameters: [{ items }], dynamicprice }] });
+		assert.ok(schema);
+		return schema;
+	};
+	const label = (schema: ModelSchema, options: Record<string, string>, values: Record<string, unknown> = {}): string =>
+		quote(schema.pricing, billedParams(schema, composeRunParams(schema, { text: 'a boat', options, values }))).label;
+
+	// black-forest-labs/flux-1-dev and many other image models price a run by samples, an optional number that starts at 1.
+	const samples = model({ id: 'samples', type: 'number', label: 'Samples', required: false, defaultvalue: '1' }, [{ samples: '1' }, { samples: '2' }]);
+	assert.equal(label(samples, {}), '$0.02', 'a quick command, which does not send samples');
+	assert.equal(label(samples, {}, { samples: '' }), '$0.02', 'a form whose field was emptied');
+	assert.equal(label(samples, {}, { samples: 2 }), '$0.04');
+
+	const thinking = model({ id: 'enableThinking', type: 'checkbox', label: 'Thinking', required: false, defaultvalue: 'true' }, [{ enableThinking: 'true' }, { enableThinking: 'false' }]);
+	assert.equal(label(thinking, {}), '$0.02');
+	assert.equal(label(thinking, {}, { enableThinking: false }), '$0.04');
+
+	// The defaults of texts and files are samples, and a link to an input is never filled in.
+	const link = model({ id: 'inputLink', type: 'number', label: 'Link', required: false, defaultvalue: '1' }, [{ inputLink: '1' }]);
+	assert.deepEqual(billedParams(link, { a: 1 }), { a: 1 });
+});
+
 test('priceLine reads as one sentence', () => {
 	assert.equal(priceLine(quote({ rows: nanoBanana }, { resolution: '1K' })), '$0.034 per run.');
 	assert.equal(priceLine(quote({ rows: [{ price: 0.00008, priceMethod: 'per-input-character' }] }, {}, { promptChars: 222 })), '$0.018 for 222 prompt characters.');

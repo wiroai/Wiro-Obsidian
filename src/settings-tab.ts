@@ -11,11 +11,10 @@ import {
 import { catalogModels, FEATURE_IDS, FEATURES, modelName, type FeatureId } from './catalog';
 import type WiroPlugin from './main';
 import { CatalogPicker } from './ui/pickers';
-import { WiroClient } from './wiro/client';
 import { errorMessage } from './wiro/errors';
 import type { GatewayModel } from './wiro/gateway';
 import { formatUsd, shortPrice } from './wiro/pricing';
-import { defaultOption, optionParams, parseExtraParams, parseModelSlug, sentenceCaseLabel } from './wiro/schema';
+import { defaultOption, optionParams, parseExtraParams, parseModelSlug, sentenceCaseLabel, type ModelSchema } from './wiro/schema';
 import { explainRunError } from './wiro/task';
 
 /** Control keys for features look like "feature:image:model" and "option:image:aspectRatio". */
@@ -161,7 +160,7 @@ export class WiroSettingTab extends PluginSettingTab {
 				render: (setting) => {
 					setting.addButton((button) =>
 						button.setButtonText('Browse').onClick(() => {
-							new CatalogPicker(this.app, new WiroClient(this.plugin.http, null), info.categories, (model) => {
+							new CatalogPicker(this.app, this.plugin.client(this.plugin.credentials()), info.categories, (model) => {
 								void this.setControlValue(`${FEATURE_PREFIX}${feature}:model`, model.slug);
 							}).open();
 						}),
@@ -261,7 +260,18 @@ export class WiroSettingTab extends PluginSettingTab {
 		}
 		const rows: SettingGroupItem[] = [];
 		if (schema.pricing && (schema.pricing.rows.length > 0 || schema.pricing.estimatedUsd)) {
-			rows.push({ name: 'Price', desc: `${shortPrice(schema.pricing)}. The run dialog shows the price for your settings.` });
+			const price = (known: ModelSchema) => `${shortPrice(known.pricing)}. The run dialog shows the price for your settings.`;
+			rows.push({
+				name: 'Price',
+				desc: price(schema),
+				// The built-in copy knows no discount, so the live price takes its place once it is read.
+				render: (setting) => {
+					void schemas.load(slug).then(
+						(live) => setting.setDesc(price(live)),
+						() => undefined,
+					);
+				},
+			});
 		}
 		for (const param of optionParams(schema)) {
 			const choices: Record<string, string> = {};
@@ -385,6 +395,8 @@ export class WiroSettingTab extends PluginSettingTab {
 			if (typeof value === 'boolean') settings[key] = value;
 		} else if (isStringKey(key)) {
 			settings[key] = typeof value === 'string' ? value : '';
+			// Another account can have other prices.
+			redraw = key === 'apiKeySecretId' || key === 'apiSecretSecretId';
 		} else {
 			return;
 		}

@@ -5,12 +5,11 @@ import { CatalogPicker, CategoryPicker } from '../ui/pickers';
 import { FormModal, type FieldKind, type FormField, type FormValues } from '../ui/form-modal';
 import { ProgressNotice } from '../ui/progress-notice';
 import { embedFor } from '../vault/save';
-import { WiroClient } from '../wiro/client';
 import { errorMessage, TaskCancelledError } from '../wiro/errors';
 import { priceLine, quote } from '../wiro/pricing';
 import { billedParams, composeRunParams, isChoiceParam, isFileParam, sentenceCaseLabel, textParamId, type ModelSchema, type ParamDef } from '../wiro/schema';
 import { FILE_STAND_IN, fileKind, slotsFor } from '../wiro/slots';
-import { formatCost, runTask } from '../wiro/task';
+import { costNotice, runTask } from '../wiro/task';
 
 function fieldKind(param: ParamDef): FieldKind {
 	if (isFileParam(param)) return 'file';
@@ -89,7 +88,7 @@ async function runForm(host: JobHost, schema: ModelSchema, form: FormValues, tar
 			signal: controller.signal,
 			onPhase: (phase) => progress.setPhase(phase),
 			shouldStop: () => !host.isUnloading(),
-			discounted: Boolean(schema.pricing?.discountPercent),
+			discounted: host.schemas.mayHaveDiscount(schema.slug),
 		});
 		progress.setPhase('saving');
 		const saved = await saveOutputs(host, task.outputs, 'Wiro output', target.file, ['image', 'video', 'audio']);
@@ -99,14 +98,13 @@ async function runForm(host: JobHost, schema: ModelSchema, form: FormValues, tar
 		if (parts.length === 0) throw new Error('The model finished, but returned nothing to put in the note.');
 		const placed = await placeholder.replace(parts.join('\n\n'));
 		progress.hide();
-		const totalCost = await task.cost;
-		const cost = Number(totalCost) > 0 ? formatCost(totalCost) : '';
-		new Notice(`${name} finished.${cost ? ` Cost: ${cost}.` : ''}${placed ? '' : ' The placeholder was gone, so nothing was put in the note.'}`, 8000);
+		const cost = await task.cost;
+		new Notice(`${name} finished.${costNotice(cost)}${placed ? '' : ' The placeholder was gone, so nothing was put in the note.'}`, 8000);
 		await host.addHistory({
 			at: Date.now(),
 			label: `Run ${name}`,
 			model: schema.slug,
-			costUsd: Number(totalCost) || undefined,
+			costUsd: Number(cost.usd) || undefined,
 			files: saved.map((file) => file.path),
 			note: target.file.path,
 			taskId: task.taskId,
@@ -155,7 +153,7 @@ export async function openModelForm(host: JobHost, slug: string, editor: Editor,
 
 /** "Run a model": pick a kind of model, then a model from the catalog, then fill in its form. */
 export function runAnyModel(host: JobHost, editor: Editor, file: TFile): void {
-	const catalog = new WiroClient(host.http, null);
+	const catalog = host.client(host.credentials());
 	new CategoryPicker(host.app, (category) => {
 		new CatalogPicker(host.app, catalog, category.categories, (model) => {
 			void openModelForm(host, model.slug, editor, file);

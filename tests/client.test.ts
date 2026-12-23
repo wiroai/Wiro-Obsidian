@@ -75,14 +75,25 @@ test('taskDetail reads status, outputs and cost', async () => {
 	assert.deepEqual(requests[0]?.json, { tasktoken: 'tok' });
 });
 
-test('toolDetail is sent without the key', async () => {
+test('the catalog is read with the key when it is set, for the discount of the account', async () => {
 	const { http, requests } = fakeHttp(() =>
 		ok({ tool: [{ parameters: [{ items: [{ id: 'prompt', type: 'textarea', required: true }] }] }] }),
 	);
-	const client = new WiroClient(http, { apiKey: 'secret-key' });
-	const schema = await client.toolDetail('google/veo3-1');
-	assert.equal(schema.params[0]?.id, 'prompt');
-	assert.equal(requests[0]?.headers?.['x-api-key'], undefined);
+	for (const credentials of [{ apiKey: 'key-1' }, null]) {
+		const client = new WiroClient(http, credentials);
+		const schema = await client.toolDetail('google/veo3-1');
+		assert.equal(schema.params[0]?.id, 'prompt');
+		await client.toolList({ search: 'veo' });
+	}
+	assert.deepEqual(
+		requests.map((request) => [request.route, request.headers?.['x-api-key']]),
+		[
+			['/Tool/Detail', 'key-1'],
+			['/Tool/List', 'key-1'],
+			['/Tool/Detail', undefined],
+			['/Tool/List', undefined],
+		],
+	);
 	assert.deepEqual(requests[0]?.json, { slugowner: 'google', slugproject: 'veo3-1' });
 });
 

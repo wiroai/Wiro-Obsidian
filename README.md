@@ -60,7 +60,7 @@ Select a paragraph and turn it into an image, a narration or a short video. Edit
 
 ### Price first, history after
 
-Every dialog and form shows the price for the current options in one line, such as `$0.034 per run` or `$0.018 for 222 characters`, and the run dialogs repeat it on the button. A discount that is open to everyone is already taken off. The notice at the end of a run shows what it cost. **Open history** shows the runs from this vault, newest first, with the model, the cost, the saved files and the note, plus the latest tasks on your Wiro AI account.
+Every dialog and form shows the price for the current options in one line, such as `$0.034 per run` or `$0.018 for 222 characters`, and the run dialogs repeat it on the button. The **Extra parameters** you set for a kind of model count too. A discount is already taken off: the one open to everyone or, when it is higher, your account's own, once your API key is set. The notice at the end of a run shows what it cost. When the charge is not known within a few seconds, it shows the list price and says so. **Open history** shows the runs from this vault, newest first, with the model, the cost, the saved files and the note, plus the latest tasks on your Wiro AI account.
 
 ![The history panel next to a note](https://raw.githubusercontent.com/wiroai/Wiro-Obsidian/main/docs/screenshots/history.png)
 
@@ -157,8 +157,8 @@ Running a model needs a Wiro AI account and an API key, and each run is charged 
   - A run sends the text of the command, such as the prompt, the selection or the note for **Read note aloud**, with the model options, to the [Run API](https://wiro.ai/docs/run-a-model), then reads the task status until it ends ([Tasks](https://wiro.ai/docs/tasks)). **Cancel** stops the task.
   - **Edit image**, **Upscale image**, **Transcribe audio** and the file fields of **Run a model** and **Run a workflow** upload the vault file you chose to Wiro AI's file storage, so the model can read it ([Files](https://wiro.ai/docs/files)).
   - **Run a workflow** lists your project's workflows, reads the inputs of the one you pick, starts it and reads its progress ([Workflows](https://wiro.ai/docs/workflows)).
-  - **Check** and the history panel read the list of your recent tasks.
-- **`api.wiro.ai`**, without your key: the model catalog, the inputs and options of a model and its price come from the public catalog when you browse it, when a dialog opens or a run starts (once per model and session), and when the settings show a model that is not in the built-in list.
+  - **Check** and the history panel read the list of your recent tasks. An open history panel reads it again when you change the key.
+  - The model catalog, the inputs and options of a model and its price come from the public catalog when you browse it, when a dialog opens or a run starts, and when you open a model's page in the settings (once per model and session, and again when you change the key). The key is sent so that the prices have your account's own discount; without a key set, the catalog works too.
 - **`llm.wiro.ai`**: the writing commands send the selected text, the note (up to 120,000 characters), your question with the note, or for **Continue writing** the last 6,000 characters before the cursor, to the [LLM gateway](https://wiro.ai/docs/completions-api) with your API key. The list of gateway models and their prices loads without your key.
 - **`cdn1.wiro.ai`**: the result files are downloaded from Wiro AI's file host and saved in your vault. The plugin downloads files from `wiro.ai` hosts only.
 
@@ -168,7 +168,7 @@ Only what a command needs is sent: the text above and the files you choose. To o
 
 - Requests go through Obsidian's `requestUrl`, which works on desktop and mobile. On desktop, the writing commands read the answer as a stream through Node's `https` module, so the text appears as it is written; the module is loaded only on desktop and only connects to `llm.wiro.ai`.
 - A run is a `POST /Run/{owner}/{model}` request. The plugin polls `Task/Detail` every few seconds until the task reaches `task_postprocess_end`, checks that `pexit` is `"0"` and saves the output files.
-- Required inputs you don't set get the defaults from the model's page, so a text-to-image or text-to-speech model needs only the prompt. Prices are worked out from the model's price table in the catalog, the options you set, the defaults of the ones you leave and the files you choose.
+- Required inputs you don't set get the defaults from the model's page, so a text-to-image or text-to-speech model needs only the prompt. Prices are worked out from the model's price table and discount in the catalog, the options and extra parameters you set, the defaults of the ones you leave and the files you choose. The built-in models show their built-in prices, without a discount, until the catalog answers.
 - A model run gives up after 15 minutes and stops the task. A workflow is checked every few seconds for up to 45 minutes; **Cancel** stops waiting, and the run keeps its results in your Wiro AI dashboard.
 - The key is read from Obsidian's keychain at run time and is never written to the vault. The plugin ships as one bundled `main.js` and loads no code from the network.
 

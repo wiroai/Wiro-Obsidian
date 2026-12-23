@@ -7,7 +7,7 @@ import { RunDialog } from '../ui/run-dialog';
 import { embedFits, findEmbeds } from '../vault/embeds';
 import type { MediaKind } from '../vault/files';
 import { quote } from '../wiro/pricing';
-import { billedParams, composeRunParams } from '../wiro/schema';
+import { billedParams, composeRunParams, pricedExtraParams } from '../wiro/schema';
 import { inputStandIn } from '../wiro/slots';
 
 /** What the media commands need from the plugin. */
@@ -24,7 +24,12 @@ function saveOption(host: MediaHost, slug: string, param: string, value: string)
 function priceLabel(host: MediaHost, feature: FeatureId, slug: string, text: string | null, mediaSeconds?: number): string | undefined {
 	const schema = host.schemas.peek(slug);
 	if (!schema) return undefined;
-	const params = composeRunParams(schema, { text, options: host.settings.modelOptions[slug] ?? {}, files: inputStandIn(schema, FEATURES[feature].input) });
+	const params = composeRunParams(schema, {
+		text,
+		options: host.settings.modelOptions[slug] ?? {},
+		extra: pricedExtraParams(host.settings.features[feature].extraParams),
+		files: inputStandIn(schema, FEATURES[feature].input),
+	});
 	const result = quote(schema.pricing, billedParams(schema, params), { promptChars: text?.length ?? 0, mediaSeconds });
 	return result.label === 'by run time' ? undefined : result.label;
 }
@@ -59,7 +64,7 @@ function start(host: MediaHost, options: StartOptions): void {
 			text,
 			inputFile: options.inputFile,
 			target: options.target,
-			priceLabel: priceLabel(host, options.feature, slug, spoken, options.mediaSeconds),
+			priceLabel: () => priceLabel(host, options.feature, slug, spoken, options.mediaSeconds),
 		});
 		return;
 	}
@@ -84,7 +89,7 @@ function start(host: MediaHost, options: StartOptions): void {
 					text: feature.takesText ? text : null,
 					inputFile: options.inputFile,
 					target: options.target,
-					priceLabel: price && price.label !== 'by run time' ? price.label : undefined,
+					priceLabel: () => (price && price.label !== 'by run time' ? price.label : undefined),
 				});
 			},
 		},

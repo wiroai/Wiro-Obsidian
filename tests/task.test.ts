@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { WiroClient } from '../src/wiro/client';
 import { TaskCancelledError, TaskFailedError, TaskTimeoutError, WiroApiError } from '../src/wiro/errors';
-import { explainRunError, formatCost, phaseOf, runTask, type TaskPhase } from '../src/wiro/task';
+import { costNotice, explainRunError, formatCost, phaseOf, runTask, type TaskPhase } from '../src/wiro/task';
 import { fakeHttp, ok, refused, task } from './helpers';
 
 /** A clock that only moves when the code under test sleeps. */
@@ -33,7 +33,7 @@ test('runTask polls until task_postprocess_end and returns the outputs', async (
 	const result = await runTask(new WiroClient(http, { apiKey: 'k' }), 'a/b', { prompt: 'x' }, { ...fakeTime(), onPhase: (phase) => phases.push(phase) });
 	assert.equal(result.taskId, '42');
 	assert.equal(result.outputs[0]?.url, 'https://cdn1.wiro.ai/0.png');
-	assert.equal(await result.cost, '0.0336');
+	assert.deepEqual(await result.cost, { usd: '0.0336', listPrice: false });
 	assert.deepEqual(phases, ['starting', 'queued', 'running', 'finishing']);
 	assert.equal(requests.filter((request) => request.route === '/Task/Detail').length, 4);
 });
@@ -46,12 +46,12 @@ test('the cost of a model with a discount is the charge, booked a moment after t
 				: task('task_postprocess_end', { pexit: '0', totalcost: '0.15', chargedcost: charges.shift() ?? null }),
 		);
 		const result = await runTask(new WiroClient(http, { apiKey: 'k' }), 'a/b', {}, { ...fakeTime(), discounted });
-		return [await result.cost, requests.filter((request) => request.route === '/Task/Detail').length];
+		return [costNotice(await result.cost), requests.filter((request) => request.route === '/Task/Detail').length];
 	};
-	assert.deepEqual(await cost(true, null, null, '0.06'), ['0.06', 3]);
-	assert.deepEqual(await cost(true, '0.06'), ['0.06', 1]);
-	assert.deepEqual(await cost(true), ['0.15', 6], 'the list price when the charge does not come in time');
-	assert.deepEqual(await cost(false, null, '0.15'), ['0.15', 1], 'without a discount nothing waits');
+	assert.deepEqual(await cost(true, null, null, '0.06'), [' Cost: $0.06.', 3]);
+	assert.deepEqual(await cost(true, '0.06'), [' Cost: $0.06.', 1]);
+	assert.deepEqual(await cost(true), [' List price: $0.15.', 6], 'the list price when the charge does not come in time');
+	assert.deepEqual(await cost(false, null, '0.15'), [' Cost: $0.15.', 1], 'without a discount nothing waits');
 });
 
 test('the outputs do not wait for the charge', async () => {
@@ -67,7 +67,7 @@ test('the outputs do not wait for the charge', async () => {
 	assert.equal(result.taskId, '42');
 	await new Promise(setImmediate);
 	answer();
-	assert.equal(await result.cost, '0.06');
+	assert.deepEqual(await result.cost, { usd: '0.06', listPrice: false });
 });
 
 test('a non-zero exit code is a TaskFailedError with the error text', async () => {

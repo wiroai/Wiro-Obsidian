@@ -15,7 +15,10 @@ import { GatewayClient, type GatewayModel, type StreamTransport } from './wiro/g
 export default class WiroPlugin extends Plugin implements MediaHost, TextHost {
 	settings: WiroSettings = normalizeSettings(undefined);
 	readonly http = obsidianHttp;
-	readonly schemas = new SchemaCache(() => new WiroClient(this.http, null));
+	readonly schemas = new SchemaCache(
+		() => this.credentials(),
+		(credentials) => this.client(credentials),
+	);
 	private readonly jobs = new Set<AbortController>();
 	/** Set once Node's https module has loaded on desktop; null on mobile. */
 	private stream: StreamTransport | null = null;
@@ -41,11 +44,13 @@ export default class WiroPlugin extends Plugin implements MediaHost, TextHost {
 
 	async saveSettings(): Promise<void> {
 		await this.saveData(this.settings);
+		for (const view of this.historyViews()) view.checkAccount();
 	}
 
 	/** Reloads the settings when data.json changes on disk, for example through sync. */
 	async onExternalSettingsChange(): Promise<void> {
 		this.settings = normalizeSettings(await this.loadData());
+		for (const view of this.historyViews()) view.checkAccount();
 	}
 
 	/** The API key and secret from Obsidian's keychain, or null when no key is set. */
@@ -57,7 +62,8 @@ export default class WiroPlugin extends Plugin implements MediaHost, TextHost {
 		return apiSecret ? { apiKey, apiSecret } : { apiKey };
 	}
 
-	client(credentials: Credentials): WiroClient {
+	/** Without credentials it reads only the public catalog. */
+	client(credentials: Credentials | null): WiroClient {
 		return new WiroClient(this.http, credentials);
 	}
 
@@ -94,9 +100,14 @@ export default class WiroPlugin extends Plugin implements MediaHost, TextHost {
 	async addHistory(entry: HistoryEntry): Promise<void> {
 		this.settings.history = [entry, ...this.settings.history].slice(0, HISTORY_LIMIT);
 		await this.saveSettings();
-		for (const leaf of this.app.workspace.getLeavesOfType(HISTORY_VIEW)) {
-			if (leaf.view instanceof HistoryView) leaf.view.refresh();
-		}
+		for (const view of this.historyViews()) view.refresh();
+	}
+
+	private historyViews(): HistoryView[] {
+		return this.app.workspace
+			.getLeavesOfType(HISTORY_VIEW)
+			.map((leaf) => leaf.view)
+			.filter((view) => view instanceof HistoryView);
 	}
 
 	async openHistory(): Promise<void> {

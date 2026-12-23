@@ -308,16 +308,17 @@ export function composeRunParams(schema: ModelSchema | null, input: RunInput): R
 
 /**
  * The values a run is billed with: the run parameters plus the default of each
- * select or multiselect left out, which the Run API fills in before it prices
- * the run. Without them a price that depends on an optional option, such as the
- * maximum size of Kandinsky ImageSR 2.0, matched no row and read "by run time".
- * Like the Run API, parameters with "input" in their id get no default.
+ * setting left out, which the Run API fills in before it prices the run. Without
+ * them a price that depends on an optional setting, such as the number of images
+ * of FLUX.1 [dev], matched no row and read "by run time".
+ * Like the Run API, parameters with "input" in their id get no default, and
+ * neither do texts and files, whose defaults are samples.
  */
 export function billedParams(schema: ModelSchema | null, params: Record<string, unknown>): Record<string, unknown> {
 	if (!schema) return params;
 	const defaults: Record<string, unknown> = {};
 	for (const param of schema.params) {
-		if (params[param.id] !== undefined || !CHOICE_TYPES.has(param.type) || param.id.includes('input')) continue;
+		if (params[param.id] !== undefined || param.id.includes('input')) continue;
 		if (param.defaultValue !== '') defaults[param.id] = param.defaultValue;
 	}
 	return { ...defaults, ...params };
@@ -331,6 +332,15 @@ export function buildRunParams(
 	extra: Record<string, unknown>,
 ): Record<string, unknown> {
 	return composeRunParams(schema, { text, options, extra });
+}
+
+/** The extra parameters for the price shown before a run. JSON that is not valid counts as none: such a run does not start. */
+export function pricedExtraParams(text: string): Record<string, unknown> {
+	try {
+		return parseExtraParams(text);
+	} catch {
+		return {};
+	}
 }
 
 /**

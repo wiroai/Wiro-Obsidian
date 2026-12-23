@@ -8,6 +8,7 @@ import { embedFits, findEmbeds } from '../vault/embeds';
 import type { MediaKind } from '../vault/files';
 import { quote } from '../wiro/pricing';
 import { billedParams, composeRunParams } from '../wiro/schema';
+import { inputStandIn } from '../wiro/slots';
 
 /** What the media commands need from the plugin. */
 export interface MediaHost extends JobHost {
@@ -23,7 +24,7 @@ function saveOption(host: MediaHost, slug: string, param: string, value: string)
 function priceLabel(host: MediaHost, feature: FeatureId, slug: string, text: string | null, mediaSeconds?: number): string | undefined {
 	const schema = host.schemas.peek(slug);
 	if (!schema) return undefined;
-	const params = composeRunParams(schema, { text, options: host.settings.modelOptions[slug] ?? {} });
+	const params = composeRunParams(schema, { text, options: host.settings.modelOptions[slug] ?? {}, files: inputStandIn(schema, FEATURES[feature].input) });
 	const result = quote(schema.pricing, billedParams(schema, params), { promptChars: text?.length ?? 0, mediaSeconds });
 	return result.label === 'by run time' ? undefined : result.label;
 }

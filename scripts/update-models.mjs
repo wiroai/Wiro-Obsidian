@@ -3,8 +3,9 @@
 //   npm run models
 //
 // The plugin ships this file so its settings can show each model's options
-// without a network call. At run time it still reads the model's live
-// parameters, so a stale entry only affects what the settings tab shows.
+// without a network call. A run reads the model's live parameters and prices.
+// Its dialog shows the shipped price until the live one has loaded, and keeps
+// it when that fails, so run this again before a release when prices changed.
 // Edit the lists below to change the models offered in the dropdowns.
 
 import { writeFileSync } from 'node:fs';

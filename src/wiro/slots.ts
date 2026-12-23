@@ -88,3 +88,12 @@ export function fileSlot(schema: ModelSchema, kind: FileKind): FileSlot | undefi
 	const slots = slotsFor(schema).files.filter((slot) => slot.kind === kind);
 	return slots.find((slot) => slot.param.required) ?? slots[0];
 }
+
+/** Stands in for the URL of a file that is not uploaded yet, so the price before a run counts the file. */
+export const FILE_STAND_IN = 'https://example.com/file';
+
+/** The files of a feature's run before the upload: one stand-in in the slot its input file goes to. */
+export function inputStandIn(schema: ModelSchema | null, kind: FileKind | undefined): Record<string, string[]> {
+	const slot = schema && kind ? fileSlot(schema, kind) : undefined;
+	return slot ? { [slot.param.id]: [FILE_STAND_IN] } : {};
+}

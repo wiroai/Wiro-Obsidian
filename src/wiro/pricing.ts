@@ -5,7 +5,8 @@
 //   settings. When any row counts files (QUANTITY:n), it bills with the valid
 //   row that has the highest total count at or below what the run sends.
 // - The charge per method: per-run is the price, per-output-file the price per
-//   output file, per-input-character per prompt character,
+//   output file (each input image adds the row's priceInput to it),
+//   per-input-character per prompt character,
 //   per-input-audio-second and per-input-video-second per second of input audio
 //   or video (each input at most the row's maxSeconds), per-output-video-second
 //   per second of output video, per-output-megapixel per 1024 x 1024 block, and
@@ -21,6 +22,7 @@ export interface PriceRow {
 	inputs?: Record<string, unknown>;
 	note?: string;
 	priceExtra?: number;
+	/** On a price per output file: what each input image adds to every output file. */
 	priceInput?: number;
 	/** On a price per second of input audio or video: the most seconds each input counts. */
 	maxSeconds?: number;
@@ -112,10 +114,27 @@ export function matchingRow(rows: PriceRow[], params: Record<string, unknown>): 
 	return best;
 }
 
+/** The fields that hold a run's input images. A mask or a markup shows where to edit one, so it is not counted. */
+const IMAGE_FIELDS = ['inputImage', 'inputImageUrl', 'inputImageMultiple', 'inputImageUrlMultiple'];
+
+const isBlank = (value: unknown): boolean => value === undefined || value === null || asText(value).trim() === '';
+
+/**
+ * How many input images a field holds: the entries of a list, or 1 for any other
+ * value. A text of http(s) addresses with commas holds each of them. Blank ones
+ * don't count.
+ */
+function imagesIn(value: unknown): number {
+	if (Array.isArray(value)) return value.filter((entry) => !isBlank(entry)).length;
+	if (isBlank(value)) return 0;
+	const parts = asText(value).split(',').filter((part) => !isBlank(part));
+	return parts.every((part) => /^\s*https?:\/\//i.test(part)) ? parts.length : 1;
+}
+
 function countParam(params: Record<string, unknown>): number {
-	for (const key of ['n', 'samples', 'numberOfImages', 'numImages', 'numOutputs', 'numberOfOutputs', 'count', 'batchSize', 'numberOfVideos']) {
+	for (const key of ['samples', 'n', 'numberOfImages', 'numImages', 'numOutputs', 'numberOfOutputs', 'count', 'batchSize', 'numberOfVideos']) {
 		const value = Number(params[key]);
-		if (Number.isFinite(value) && value > 0) return value;
+		if (Number.isFinite(value) && value > 0) return Math.max(1, Math.floor(value));
 	}
 	return 1;
 }
@@ -154,14 +173,17 @@ function rowQuote(row: PriceRow, params: Record<string, unknown>, context: Quote
 			if (price === 0) return { amount: 0, approximate: false, label: 'Free', note: say('Free to run right now.') };
 			return { amount: price, approximate: false, label: formatUsd(price), note: say(`${formatUsd(price)} per run.`) };
 		case 'per-output-file': {
-			if (price === 0) return { amount: 0, approximate: false, label: 'Free', note: say('Free to run right now.') };
 			const count = countParam(params);
-			const amount = price * count;
+			const images = IMAGE_FIELDS.reduce((total, field) => total + imagesIn(params[field]), 0);
+			const each = price + images * (row.priceInput ?? 0);
+			const added = inputImageNote(row.priceInput ?? 0, images, count);
+			if (each === 0) return { amount: 0, approximate: false, label: 'Free', note: say('Free to run right now.') + added };
+			const amount = each * count;
 			return {
 				amount,
 				approximate: false,
 				label: formatUsd(amount),
-				note: say(count > 1 ? `${formatUsd(price)} per output file, ${formatUsd(amount)} for ${count} output files.` : `${formatUsd(price)} per output file.`),
+				note: say(count > 1 ? `${formatUsd(each)} per output file, ${formatUsd(amount)} for ${count} output files.` : `${formatUsd(each)} per output file.`) + added,
 			};
 		}
 		case 'per-input-character': {
@@ -194,6 +216,15 @@ function rowQuote(row: PriceRow, params: Record<string, unknown>, context: Quote
 		default:
 			return runTimeQuote(estimate);
 	}
+}
+
+/** What the input images of a run add to a price per output file; empty when they cost nothing. */
+function inputImageNote(priceInput: number, images: number, count: number): string {
+	if (priceInput <= 0) return '';
+	const adds = `${formatUsd(priceInput)} to every output file.`;
+	if (images === 0) return ` Each input image adds ${adds}`;
+	const included = ` This includes ${formatUsd(priceInput * images * count)} for`;
+	return images === 1 ? `${included} 1 input image, which adds ${adds}` : `${included} ${images} input images. Each adds ${adds}`;
 }
 
 // A price per second of input audio or video. A row's maxSeconds caps each

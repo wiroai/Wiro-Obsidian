@@ -5,7 +5,7 @@ import type { WiroSettings } from '../settings';
 import { markdownToSpeechText } from '../text/speech-text';
 import { priceLine, quote, type PriceQuote } from '../wiro/pricing';
 import { billedParams, composeRunParams, defaultOption, isChoiceParam, sentenceCaseLabel, type ModelSchema, type ParamDef } from '../wiro/schema';
-import { slotsFor, type SlotName } from '../wiro/slots';
+import { inputStandIn, slotsFor, type SlotName } from '../wiro/slots';
 
 /** The slots shown as quick options in the dialog, per feature. */
 const QUICK_SLOTS: Record<FeatureId, SlotName[]> = {
@@ -61,16 +61,15 @@ export class RunDialog extends Modal {
 	onOpen(): void {
 		this.setTitle(this.options.title);
 		this.render();
-		if (!this.schemas.isLoading(this.options.slug)) {
-			void this.schemas.load(this.options.slug).then(
-				(schema) => {
-					this.schema = schema;
-					this.renderOptions();
-					this.updatePrice();
-				},
-				() => undefined,
-			);
-		}
+		// A load that is already open is shared, so a dialog opened during it gets the live prices too.
+		void this.schemas.load(this.options.slug).then(
+			(schema) => {
+				this.schema = schema;
+				this.renderOptions();
+				this.updatePrice();
+			},
+			() => undefined,
+		);
 	}
 
 	private optionsEl: HTMLElement | null = null;
@@ -159,6 +158,7 @@ export class RunDialog extends Modal {
 		const params = composeRunParams(this.schema, {
 			text: feature.takesText ? text : null,
 			options: this.values,
+			files: inputStandIn(this.schema, feature.input),
 		});
 		this.current = this.schema
 			? quote(this.schema.pricing, billedParams(this.schema, params), { promptChars: text.length, mediaSeconds: this.options.mediaSeconds })

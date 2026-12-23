@@ -27,7 +27,11 @@ export interface FinishedTask {
 	outputs: TaskOutput[];
 	/** The merged text of an LLM or speech-to-text answer, when the model returns text. */
 	debugOutput: string;
-	totalCost: string;
+	/**
+	 * What the wallet paid, or the list price when the charge is not booked in
+	 * time. A promise, so the files are saved without waiting for it.
+	 */
+	cost: Promise<string>;
 	elapsedSeconds: string;
 }
 
@@ -40,6 +44,8 @@ export interface RunTaskOptions {
 	 * false only stops waiting for it.
 	 */
 	shouldStop?: () => boolean;
+	/** Whether the model has a discount: the cost is then the charge, not the list price. */
+	discounted?: boolean;
 	/** Gives up after this long, and stops the task. Default: 15 minutes. */
 	timeoutMs?: number;
 	/** First wait between Task/Detail calls; it grows to five times this. Default: 2 seconds. */
@@ -98,6 +104,20 @@ export async function stopTask(client: WiroClient, task: StartedTask, status: st
 		}
 	}
 	return false;
+}
+
+/**
+ * What a finished task cost. Wiro AI books the charge a moment after the task
+ * ends. Only a discount makes it differ from the list price, so nothing waits
+ * for it otherwise.
+ */
+async function costOf(client: WiroClient, token: string, state: TaskState, options: RunTaskOptions): Promise<string> {
+	let charged = state.chargedCost;
+	for (let read = 0; read < 5 && !charged && options.discounted; read += 1) {
+		await (options.sleep ?? sleep)(1_000);
+		charged = (await client.taskDetail(token, 3_000).catch(() => null))?.chargedCost ?? '';
+	}
+	return charged || state.totalCost;
 }
 
 function failureMessage(state: TaskState): string {
@@ -180,7 +200,7 @@ export async function runTask(
 				taskId: state.id || started.taskId,
 				outputs: state.outputs,
 				debugOutput: state.debugOutput,
-				totalCost: state.totalCost,
+				cost: costOf(client, started.token, state, options),
 				elapsedSeconds: state.elapsedSeconds,
 			};
 		}

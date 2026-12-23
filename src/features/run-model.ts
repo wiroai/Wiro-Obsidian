@@ -89,6 +89,7 @@ async function runForm(host: JobHost, schema: ModelSchema, form: FormValues, tar
 			signal: controller.signal,
 			onPhase: (phase) => progress.setPhase(phase),
 			shouldStop: () => !host.isUnloading(),
+			discounted: Boolean(schema.pricing?.discountPercent),
 		});
 		progress.setPhase('saving');
 		const saved = await saveOutputs(host, task.outputs, 'Wiro output', target.file, ['image', 'video', 'audio']);
@@ -98,13 +99,14 @@ async function runForm(host: JobHost, schema: ModelSchema, form: FormValues, tar
 		if (parts.length === 0) throw new Error('The model finished, but returned nothing to put in the note.');
 		const placed = await placeholder.replace(parts.join('\n\n'));
 		progress.hide();
-		const cost = Number(task.totalCost) > 0 ? formatCost(task.totalCost) : '';
+		const totalCost = await task.cost;
+		const cost = Number(totalCost) > 0 ? formatCost(totalCost) : '';
 		new Notice(`${name} finished.${cost ? ` Cost: ${cost}.` : ''}${placed ? '' : ' The placeholder was gone, so nothing was put in the note.'}`, 8000);
 		await host.addHistory({
 			at: Date.now(),
 			label: `Run ${name}`,
 			model: schema.slug,
-			costUsd: Number(task.totalCost) || undefined,
+			costUsd: Number(totalCost) || undefined,
 			files: saved.map((file) => file.path),
 			note: target.file.path,
 			taskId: task.taskId,

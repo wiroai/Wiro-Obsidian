@@ -33,9 +33,41 @@ test('runTask polls until task_postprocess_end and returns the outputs', async (
 	const result = await runTask(new WiroClient(http, { apiKey: 'k' }), 'a/b', { prompt: 'x' }, { ...fakeTime(), onPhase: (phase) => phases.push(phase) });
 	assert.equal(result.taskId, '42');
 	assert.equal(result.outputs[0]?.url, 'https://cdn1.wiro.ai/0.png');
-	assert.equal(result.totalCost, '0.0336');
+	assert.equal(await result.cost, '0.0336');
 	assert.deepEqual(phases, ['starting', 'queued', 'running', 'finishing']);
 	assert.equal(requests.filter((request) => request.route === '/Task/Detail').length, 4);
+});
+
+test('the cost of a model with a discount is the charge, booked a moment after the task ends', async () => {
+	const cost = async (discounted: boolean, ...charges: (string | null)[]): Promise<[string, number]> => {
+		const { http, requests } = fakeHttp((request) =>
+			request.route.startsWith('/Run/')
+				? ok({ taskid: '42', socketaccesstoken: 'tok' })
+				: task('task_postprocess_end', { pexit: '0', totalcost: '0.15', chargedcost: charges.shift() ?? null }),
+		);
+		const result = await runTask(new WiroClient(http, { apiKey: 'k' }), 'a/b', {}, { ...fakeTime(), discounted });
+		return [await result.cost, requests.filter((request) => request.route === '/Task/Detail').length];
+	};
+	assert.deepEqual(await cost(true, null, null, '0.06'), ['0.06', 3]);
+	assert.deepEqual(await cost(true, '0.06'), ['0.06', 1]);
+	assert.deepEqual(await cost(true), ['0.15', 6], 'the list price when the charge does not come in time');
+	assert.deepEqual(await cost(false, null, '0.15'), ['0.15', 1], 'without a discount nothing waits');
+});
+
+test('the outputs do not wait for the charge', async () => {
+	const done = (chargedcost: string | null) => task('task_postprocess_end', { pexit: '0', totalcost: '0.15', chargedcost });
+	let reads = 0;
+	let answer: () => void = () => undefined;
+	const { http } = fakeHttp((request) => {
+		if (request.route.startsWith('/Run/')) return ok({ taskid: '42', socketaccesstoken: 'tok' });
+		reads += 1;
+		return reads === 1 ? done(null) : new Promise((resolve) => (answer = () => resolve(done('0.06'))));
+	});
+	const result = await runTask(new WiroClient(http, { apiKey: 'k' }), 'a/b', {}, { ...fakeTime(), discounted: true });
+	assert.equal(result.taskId, '42');
+	await new Promise(setImmediate);
+	answer();
+	assert.equal(await result.cost, '0.06');
 });
 
 test('a non-zero exit code is a TaskFailedError with the error text', async () => {

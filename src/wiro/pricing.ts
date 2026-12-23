@@ -5,7 +5,7 @@
 //   settings. When any row counts files (QUANTITY:n), it bills with the valid
 //   row that has the highest total count at or below what the run sends.
 // - The charge per method: per-run is the price, per-output-file the price per
-//   output file (each input image adds the row's priceInput to it),
+//   output file a run makes (each input image adds the row's priceInput to it),
 //   per-input-character per prompt character,
 //   per-input-audio-second and per-input-video-second per second of input audio
 //   or video (each input at most the row's maxSeconds), per-output-video-second
@@ -120,23 +120,43 @@ const IMAGE_FIELDS = ['inputImage', 'inputImageUrl', 'inputImageMultiple', 'inpu
 const isBlank = (value: unknown): boolean => value === undefined || value === null || asText(value).trim() === '';
 
 /**
- * How many input images a field holds: the entries of a list, or 1 for any other
+ * How many input files a field holds: the entries of a list, or 1 for any other
  * value. A text of http(s) addresses with commas holds each of them. Blank ones
  * don't count.
  */
-function imagesIn(value: unknown): number {
+function filesIn(value: unknown): number {
 	if (Array.isArray(value)) return value.filter((entry) => !isBlank(entry)).length;
 	if (isBlank(value)) return 0;
 	const parts = asText(value).split(',').filter((part) => !isBlank(part));
 	return parts.every((part) => /^\s*https?:\/\//i.test(part)) ? parts.length : 1;
 }
 
-function countParam(params: Record<string, unknown>): number {
+const filesOf = (fields: string[], params: Record<string, unknown>): number =>
+	fields.reduce((total, field) => total + filesIn(params[field]), 0);
+
+// What two models leave out of a run. Kandinsky ImageSR 2.0 takes this many
+// images at each maximum size, and Wan 2.7 Image makes at most 4 images while
+// enableSequential is off.
+const IMAGES_TAKEN: Record<string, number> = { '2K': 100, '4K': 40, '8K': 8 };
+const SEPARATE_IMAGES = 4;
+
+/**
+ * How many output files a run makes: its count setting, else one for each size
+ * in targetSizes, else one for each file in fileInputs, else one.
+ */
+function outputCount(params: Record<string, unknown>, fileInputs: string[]): number {
 	for (const key of ['samples', 'n', 'numberOfImages', 'numImages', 'numOutputs', 'numberOfOutputs', 'count', 'batchSize', 'numberOfVideos']) {
 		const value = Number(params[key]);
-		if (Number.isFinite(value) && value > 0) return Math.max(1, Math.floor(value));
+		if (!Number.isFinite(value) || value <= 0) continue;
+		const separate = !isBlank(params.enableSequential) && asText(params.enableSequential) !== 'true';
+		return Math.max(1, Math.min(Math.floor(value), separate ? SEPARATE_IMAGES : value));
 	}
-	return 1;
+	const { targetSizes } = params;
+	const sizes: unknown[] = Array.isArray(targetSizes) ? targetSizes : isBlank(targetSizes) ? [] : asText(targetSizes).split(/[;,]/);
+	const listed = sizes.filter((size) => !isBlank(size)).length;
+	if (listed > 0) return listed;
+	const files = filesOf(fileInputs, params);
+	return Math.max(1, Math.min(files, IMAGES_TAKEN[asText(params.maxSize)] ?? files));
 }
 
 function durationParam(params: Record<string, unknown>): number | undefined {
@@ -163,7 +183,13 @@ export function priceLine(price: PriceQuote): string {
 	return price.note.toLowerCase().startsWith(price.label.toLowerCase()) ? price.note : `${price.label}. ${price.note}`;
 }
 
-function rowQuote(row: PriceRow, params: Record<string, unknown>, context: QuoteContext, estimate: number | undefined): PriceQuote {
+function rowQuote(
+	row: PriceRow,
+	params: Record<string, unknown>,
+	context: QuoteContext,
+	estimate: number | undefined,
+	fileInputs: string[],
+): PriceQuote {
 	const price = Number(row.price) || 0;
 	const note = row.note;
 	const say = (sentence: string): string => note ?? sentence;
@@ -173,8 +199,8 @@ function rowQuote(row: PriceRow, params: Record<string, unknown>, context: Quote
 			if (price === 0) return { amount: 0, approximate: false, label: 'Free', note: say('Free to run right now.') };
 			return { amount: price, approximate: false, label: formatUsd(price), note: say(`${formatUsd(price)} per run.`) };
 		case 'per-output-file': {
-			const count = countParam(params);
-			const images = IMAGE_FIELDS.reduce((total, field) => total + imagesIn(params[field]), 0);
+			const count = outputCount(params, fileInputs);
+			const images = filesOf(IMAGE_FIELDS, params);
 			const each = price + images * (row.priceInput ?? 0);
 			const added = inputImageNote(row.priceInput ?? 0, images, count);
 			if (each === 0) return { amount: 0, approximate: false, label: 'Free', note: say('Free to run right now.') + added };
@@ -251,23 +277,31 @@ function scaleRow(row: PriceRow, scale: number): PriceRow {
 	return { ...row, price: row.price * scale, priceExtra: times(row.priceExtra), priceInput: times(row.priceInput) };
 }
 
-/** The price of a run with these parameters, after the caller's discount. */
+/** The price of a run with these parameters, after the model's discount. */
 export function quote(pricing: ModelPricing | undefined, params: Record<string, unknown>, context: QuoteContext = {}): PriceQuote {
 	const rows = pricing?.rows ?? [];
-	const discount = pricing?.discountPercent;
-	const scale = discount !== undefined && discount > 0 && discount <= 100 ? 1 - discount / 100 : 1;
+	const discount = pricing?.discountPercent ?? 0;
+	// Nothing is charged after a 100% discount, however the model is priced.
+	if (discount === 100) return { amount: 0, approximate: false, label: 'Free', note: 'Free to run right now.' };
+	const scale = 1 - discount / 100;
 	const estimate = pricing?.estimatedUsd !== undefined ? pricing.estimatedUsd * scale : undefined;
 	if (rows.length === 0) return runTimeQuote(estimate);
-	const live = rows.find((row) => row.priceMethod === 'per-realtime-turn');
-	if (live) return rowQuote(live, params, context, estimate);
-	const row = matchingRow(rows, params);
-	return row ? rowQuote(scaleRow(row, scale), params, context, estimate) : runTimeQuote(estimate);
+	const fileInputs = pricing?.fileInputs ?? [];
+	const row = rows.find((entry) => entry.priceMethod === 'per-realtime-turn') ?? matchingRow(rows, params);
+	if (!row) return runTimeQuote(estimate);
+	const price = rowQuote(scaleRow(row, scale), params, context, estimate, fileInputs);
+	// Without an amount the note names the rates, at list price.
+	return discount > 0 && row.note && price.amount === undefined ? { ...price, note: `${price.note} A ${discount}% discount comes off.` } : price;
 }
 
-/** A short price for a list row: the lowest price of the model and its unit. */
+/** A short price for a list row: the lowest price of the model after its discount, and its unit. */
 export function shortPrice(pricing: ModelPricing | undefined): string {
-	const rows = pricing?.rows ?? [];
-	if (rows.length === 0) return pricing?.estimatedUsd ? `about ${formatUsd(pricing.estimatedUsd)}` : 'by run time';
+	const discount = pricing?.discountPercent ?? 0;
+	if (discount === 100) return 'Free';
+	const scale = 1 - discount / 100;
+	const rows = (pricing?.rows ?? []).map((row) => scaleRow(row, scale));
+	const estimate = pricing?.estimatedUsd ? `about ${formatUsd(pricing.estimatedUsd * scale)}` : 'by run time';
+	if (rows.length === 0) return estimate;
 	const units: Record<string, string> = {
 		'per-run': '',
 		'per-output-file': ' / output',
@@ -282,7 +316,7 @@ export function shortPrice(pricing: ModelPricing | undefined): string {
 	if (method === 'reported-price' || method === 'per-realtime-turn') return 'set when it ends';
 	if (method === 'per-output-megapixel') return `from ${formatUsd(Math.min(...rows.map((row) => row.price)))}`;
 	const unit = units[method];
-	if (unit === undefined) return pricing?.estimatedUsd ? `about ${formatUsd(pricing.estimatedUsd)}` : 'by run time';
+	if (unit === undefined) return estimate;
 	const prices = rows.filter((row) => row.priceMethod === method).map((row) => row.price);
 	const low = Math.min(...prices);
 	const high = Math.max(...prices);

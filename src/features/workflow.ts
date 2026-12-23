@@ -7,7 +7,7 @@ import { embedFor } from '../vault/save';
 import type { WiroClient } from '../wiro/client';
 import { errorMessage, TaskCancelledError, TaskTimeoutError } from '../wiro/errors';
 import { formatUsd } from '../wiro/pricing';
-import { sleep } from '../wiro/task';
+import { bookedCharge, CHARGE_READ_TIMEOUT_MS, costNotice, sleep } from '../wiro/task';
 import { RUN_FINAL_STATUSES, type WorkflowDetail, type WorkflowInput } from '../wiro/workflow';
 
 /** Workflows run longer than single models. */
@@ -66,6 +66,12 @@ async function runWorkflowJob(host: JobHost, client: WiroClient, detail: Workflo
 			throw new Error(`The workflow ${state.status}${reasons.length ? `: ${reasons.join('; ')}` : '.'}`);
 		}
 
+		// The steps' discounts are not known, so the list price is not the cost. The files don't wait for the charge.
+		const charge =
+			state.chargedUsd !== undefined
+				? Promise.resolve(state.chargedUsd)
+				: bookedCharge(async () => (await client.workflowRunDetail(token, CHARGE_READ_TIMEOUT_MS)).chargedUsd);
+
 		progress.setPhase('saving');
 		const parts: string[] = [];
 		const savedPaths: string[] = [];
@@ -87,14 +93,16 @@ async function runWorkflowJob(host: JobHost, client: WiroClient, detail: Workflo
 		if (parts.length > 0) placed = await placeholder.replace(parts.join('\n\n'));
 		else await placeholder.remove();
 		progress.hide();
-		const cost = state.chargedUsd !== undefined && state.chargedUsd > 0 ? formatUsd(state.chargedUsd) : '';
+		const charged = await charge;
+		const costUsd = charged ?? state.listUsd;
+		const cost = costNotice({ usd: String(costUsd ?? ''), listPrice: charged === undefined });
 		const what = parts.length > 0 ? 'The workflow finished.' : 'The workflow finished without outputs.';
-		new Notice(`${what}${cost ? ` Cost: ${cost}.` : ''}${placed ? '' : ' The placeholder was gone, so nothing was put in the note.'}`, 8000);
+		new Notice(`${what}${cost}${placed ? '' : ' The placeholder was gone, so nothing was put in the note.'}`, 8000);
 		await host.addHistory({
 			at: Date.now(),
 			label: `Workflow ${detail.title}`,
 			model: detail.fullSlug,
-			costUsd: state.chargedUsd,
+			costUsd,
 			files: savedPaths,
 			note: target.file.path,
 		});

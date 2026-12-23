@@ -50,6 +50,9 @@ export interface WorkflowRunState {
 	failedSteps: { nodeId: string; error?: string }[];
 	completedSteps: number;
 	totalSteps: number;
+	/** The list price. */
+	listUsd?: number;
+	/** What the wallet paid; missing until Wiro AI books the charge, a moment after the run ends. */
 	chargedUsd?: number;
 }
 
@@ -277,7 +280,9 @@ export function parseRunDetail(data: unknown, token: string): WorkflowRunState {
 		completedSteps,
 		totalSteps: nodes.length,
 	};
-	const charged = asNumber(run.chargedcost) ?? asNumber(run.totalcost);
+	const list = asNumber(run.totalcost);
+	if (list !== undefined) state.listUsd = list;
+	const charged = asNumber(run.chargedcost);
 	if (charged !== undefined) state.chargedUsd = charged;
 	return state;
 }

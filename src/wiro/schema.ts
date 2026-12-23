@@ -334,6 +334,15 @@ export function buildRunParams(
 	return composeRunParams(schema, { text, options, extra });
 }
 
+/** The extra parameters for the price shown before a run. JSON that is not valid counts as none: such a run does not start. */
+export function pricedExtraParams(text: string): Record<string, unknown> {
+	try {
+		return parseExtraParams(text);
+	} catch {
+		return {};
+	}
+}
+
 /**
  * Parses the "Extra parameters" setting: a JSON object, or empty.
  * Throws an Error with a readable message when it is not valid.

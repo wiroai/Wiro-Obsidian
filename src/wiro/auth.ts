@@ -4,6 +4,11 @@ export interface Credentials {
 	apiSecret?: string;
 }
 
+/** Whether both are the same key and secret, so data read with one can be shown for the other. */
+export function sameCredentials(one: Credentials | null, other: Credentials | null): boolean {
+	return one?.apiKey === other?.apiKey && one?.apiSecret === other?.apiSecret;
+}
+
 let lastNonce = 0;
 
 /** A nonce for signature authentication: the time in milliseconds, never repeated. */

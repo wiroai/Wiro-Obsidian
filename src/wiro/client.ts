@@ -257,13 +257,16 @@ export class WiroClient {
 		return tasks;
 	}
 
-	/** Reads a model's parameters and prices from the public catalog: POST /Tool/Detail. Needs no key. */
+	/**
+	 * Reads a model's parameters and prices from the public catalog: POST /Tool/Detail.
+	 * Needs no key; with one, the discount is the account's own when that is higher.
+	 */
 	async toolDetail(slug: string): Promise<ModelSchema> {
 		const [slugowner = '', slugproject = ''] = slug.split('/');
 		const missing = `There is no public model "${slug}". Check the ID on wiro.ai/models.`;
 		let data: Record<string, unknown>;
 		try {
-			data = await this.post('/Tool/Detail', { slugowner, slugproject }, false);
+			data = await this.post('/Tool/Detail', { slugowner, slugproject }, this.credentials !== null);
 		} catch (error) {
 			if (error instanceof WiroApiError && /tool-not-accessible|slug-owner-project-not-exist/.test(error.message)) {
 				throw new WiroApiError(missing, { code: error.code, status: error.status });
@@ -275,7 +278,7 @@ export class WiroClient {
 		return schema;
 	}
 
-	/** Models of the public catalog: POST /Tool/List. Needs no key. */
+	/** Models of the public catalog: POST /Tool/List. The key is optional, as in toolDetail. */
 	async toolList(options: { categories?: string[]; search?: string; start?: number; limit?: number }): Promise<{ models: CatalogEntry[]; total: number }> {
 		const body: Record<string, unknown> = {
 			start: String(options.start ?? 0),
@@ -287,7 +290,7 @@ export class WiroClient {
 		};
 		if (options.categories?.length) body.categories = options.categories;
 		if (options.search) body.search = options.search;
-		const data = await this.post('/Tool/List', body, false);
+		const data = await this.post('/Tool/List', body, this.credentials !== null);
 		const rows = Array.isArray(data.tool) ? (data.tool as unknown[]) : [];
 		const models: CatalogEntry[] = [];
 		for (const row of rows) {
@@ -343,7 +346,7 @@ export class WiroClient {
 	}
 
 	/** Reads a workflow run: POST /Workflow/RunDetail. */
-	async workflowRunDetail(token: string): Promise<WorkflowRunState> {
-		return parseRunDetail(await this.post('/Workflow/RunDetail', { workflowtoken: token }), token);
+	async workflowRunDetail(token: string, timeoutMs?: number): Promise<WorkflowRunState> {
+		return parseRunDetail(await this.post('/Workflow/RunDetail', { workflowtoken: token }, true, timeoutMs), token);
 	}
 }

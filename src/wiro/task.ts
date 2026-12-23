@@ -22,16 +22,20 @@ export function phaseOf(status: string): TaskPhase {
 	return 'running';
 }
 
+/** What a run cost, in USD. */
+export interface RunCost {
+	usd: string;
+	/** True when the charge did not come in time, so the list price is all that is known. */
+	listPrice: boolean;
+}
+
 export interface FinishedTask {
 	taskId: string;
 	outputs: TaskOutput[];
 	/** The merged text of an LLM or speech-to-text answer, when the model returns text. */
 	debugOutput: string;
-	/**
-	 * What the wallet paid, or the list price when the charge is not booked in
-	 * time. A promise, so the files are saved without waiting for it.
-	 */
-	cost: Promise<string>;
+	/** A promise, so the files are saved without waiting for the charge. */
+	cost: Promise<RunCost>;
 	elapsedSeconds: string;
 }
 
@@ -44,7 +48,7 @@ export interface RunTaskOptions {
 	 * false only stops waiting for it.
 	 */
 	shouldStop?: () => boolean;
-	/** Whether the model has a discount: the cost is then the charge, not the list price. */
+	/** Whether the model has, or may have, a discount: the cost is then the charge, not the list price. */
 	discounted?: boolean;
 	/** Gives up after this long, and stops the task. Default: 15 minutes. */
 	timeoutMs?: number;
@@ -106,18 +110,32 @@ export async function stopTask(client: WiroClient, task: StartedTask, status: st
 	return false;
 }
 
+/** How long one read for the charge may take, so a slow one does not hold up the cost. */
+export const CHARGE_READ_TIMEOUT_MS = 3_000;
+
 /**
- * What a finished task cost. Wiro AI books the charge a moment after the task
- * ends. Only a discount makes it differ from the list price, so nothing waits
- * for it otherwise.
+ * Wiro AI books the charge a moment after a run ends. Reads it up to five
+ * times, a second apart, and returns undefined when it does not come in that
+ * time. A failed read counts as one without a charge.
  */
-async function costOf(client: WiroClient, token: string, state: TaskState, options: RunTaskOptions): Promise<string> {
-	let charged = state.chargedCost;
-	for (let read = 0; read < 5 && !charged && options.discounted; read += 1) {
-		await (options.sleep ?? sleep)(1_000);
-		charged = (await client.taskDetail(token, 3_000).catch(() => null))?.chargedCost ?? '';
+export async function bookedCharge<T>(read: () => Promise<T | undefined>, wait: (ms: number) => Promise<void> = sleep): Promise<T | undefined> {
+	for (let reads = 0; reads < 5; reads += 1) {
+		await wait(1_000);
+		const charged = await read().catch(() => undefined);
+		if (charged !== undefined) return charged;
 	}
-	return charged || state.totalCost;
+	return undefined;
+}
+
+/**
+ * What a finished task cost. Only a discount makes the charge differ from the
+ * list price, so nothing waits for it otherwise.
+ */
+async function costOf(client: WiroClient, token: string, state: TaskState, options: RunTaskOptions): Promise<RunCost> {
+	if (state.chargedCost || !options.discounted) return { usd: state.chargedCost || state.totalCost, listPrice: false };
+	const read = async () => (await client.taskDetail(token, CHARGE_READ_TIMEOUT_MS))?.chargedCost || undefined;
+	const charged = await bookedCharge(read, options.sleep);
+	return { usd: charged ?? state.totalCost, listPrice: charged === undefined };
 }
 
 function failureMessage(state: TaskState): string {
@@ -231,4 +249,9 @@ export function formatCost(totalCost: string): string {
 	if (amount === 0) return '$0';
 	const digits = amount >= 0.01 ? 4 : 6;
 	return `$${amount.toFixed(digits).replace(/0+$/, '').replace(/\.$/, '')}`;
+}
+
+/** The cost for the notice at the end of a run: " Cost: $0.0336.", or nothing for a free run. */
+export function costNotice(cost: RunCost): string {
+	return Number(cost.usd) > 0 ? ` ${cost.listPrice ? 'List price' : 'Cost'}: ${formatCost(cost.usd)}.` : '';
 }

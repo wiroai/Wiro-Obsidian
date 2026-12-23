@@ -1,7 +1,7 @@
 import { ButtonComponent, ItemView, TFile, type WorkspaceLeaf } from 'obsidian';
 import { modelName } from '../catalog';
 import type { HistoryEntry } from '../settings';
-import type { Credentials } from '../wiro/auth';
+import { sameCredentials, type Credentials } from '../wiro/auth';
 import type { TaskSummary, WiroClient } from '../wiro/client';
 import { errorMessage } from '../wiro/errors';
 import { formatCost } from '../wiro/task';
@@ -12,7 +12,7 @@ export const HISTORY_VIEW = 'wiro-ai-history';
 export interface HistoryHost {
 	history(): HistoryEntry[];
 	credentials(): Credentials | null;
-	client(credentials: Credentials): WiroClient;
+	client(credentials: Credentials | null): WiroClient;
 }
 
 function timeAgo(at: number): string {
@@ -35,6 +35,8 @@ function statusText(task: TaskSummary): string {
 export class HistoryView extends ItemView {
 	private tasks: TaskSummary[] | null = null;
 	private tasksError = '';
+	/** The credentials the tasks were read with: another key belongs to another project. */
+	private readWith: Credentials | null = null;
 
 	constructor(
 		leaf: WorkspaceLeaf,
@@ -56,6 +58,8 @@ export class HistoryView extends ItemView {
 	}
 
 	async onOpen(): Promise<void> {
+		// A key replaced in the keychain changes no setting, so look again before a link can be opened.
+		this.registerDomEvent(this.contentEl, 'pointerenter', () => this.checkAccount());
 		this.render();
 		await this.loadTasks();
 	}
@@ -65,18 +69,33 @@ export class HistoryView extends ItemView {
 		this.render();
 	}
 
+	/** Reads the latest runs again when the API key or secret is no longer the one they were read with. */
+	checkAccount(): void {
+		if (!sameCredentials(this.host.credentials(), this.readWith)) void this.loadTasks();
+	}
+
 	private async loadTasks(): Promise<void> {
 		const credentials = this.host.credentials();
+		if (!sameCredentials(credentials, this.readWith)) {
+			this.tasks = null;
+			this.tasksError = '';
+		}
+		this.readWith = credentials;
 		if (!credentials) {
 			this.tasks = null;
 			this.tasksError = 'Add your API key in the plugin settings to see the runs of your Wiro AI project.';
 			this.render();
 			return;
 		}
+		this.render();
 		try {
-			this.tasks = await this.host.client(credentials).taskList(20);
+			const tasks = await this.host.client(credentials).taskList(20);
+			// A later load, maybe with another key, has taken over.
+			if (this.readWith !== credentials) return;
+			this.tasks = tasks;
 			this.tasksError = '';
 		} catch (error) {
+			if (this.readWith !== credentials) return;
 			this.tasksError = errorMessage(error);
 		}
 		this.render();
@@ -88,10 +107,7 @@ export class HistoryView extends ItemView {
 		root.addClass('wiro-history');
 		const header = root.createDiv({ cls: 'wiro-history-header' });
 		header.createEl('h4', { text: 'Saved in this vault' });
-		new ButtonComponent(header).setIcon('refresh-cw').setTooltip('Refresh').onClick(() => {
-			this.render();
-			void this.loadTasks();
-		});
+		new ButtonComponent(header).setIcon('refresh-cw').setTooltip('Refresh').onClick(() => void this.loadTasks());
 
 		const entries = this.host.history();
 		if (entries.length === 0) root.createDiv({ cls: 'wiro-muted', text: 'Runs you start from this vault show up here.' });

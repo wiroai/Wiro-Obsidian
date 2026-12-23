@@ -14,7 +14,7 @@ import type { HttpClient } from './wiro/http';
 import { answerText, transcriptText } from './wiro/outputs';
 import { composeRunParams, parseExtraParams, type ModelSchema } from './wiro/schema';
 import { fileSlot } from './wiro/slots';
-import { formatCost, runTask, type FinishedTask } from './wiro/task';
+import { costNotice, runTask, type FinishedTask } from './wiro/task';
 
 /** What a run needs from the plugin. */
 export interface JobHost {
@@ -23,7 +23,7 @@ export interface JobHost {
 	schemas: SchemaCache;
 	http: HttpClient;
 	credentials(): Credentials | null;
-	client(credentials: Credentials): WiroClient;
+	client(credentials: Credentials | null): WiroClient;
 	/** Registers a running job so unloading the plugin can stop waiting for it. */
 	trackJob(controller: AbortController): () => void;
 	/** True while the plugin unloads: the task is left to finish on Wiro AI. */
@@ -43,8 +43,8 @@ export interface MediaRunRequest {
 	/** Values picked in the run dialog, by parameter id. */
 	values?: Record<string, unknown>;
 	target: Target;
-	/** The price line shown in the progress notice. */
-	priceLabel?: string;
+	/** The price shown in the progress notice. Asked again once the live prices are read. */
+	priceLabel?: () => string | undefined;
 }
 
 const MAX_TEXT_OUTPUT_BYTES = 2_000_000;
@@ -171,12 +171,16 @@ export async function runMediaJob(host: JobHost, request: MediaRunRequest): Prom
 	const placeholder = insertPlaceholder(host, request.target, feature.verb.toLowerCase());
 	const controller = new AbortController();
 	const untrack = host.trackJob(controller);
-	const title = `${feature.verb} with ${model.name}${request.priceLabel ? ` · ${request.priceLabel}` : ''}`;
-	const progress = new ProgressNotice(title, () => controller.abort());
+	const title = () => {
+		const price = request.priceLabel?.();
+		return `${feature.verb} with ${model.name}${price ? ` · ${price}` : ''}`;
+	};
+	const progress = new ProgressNotice(title(), () => controller.abort());
 
 	try {
 		const client = host.client(credentials);
 		const schema = await host.schemas.forRun(slug);
+		progress.setTitle(title());
 		const files = await inputFiles(host, client, schema, request, progress);
 		const params = composeRunParams(schema, {
 			text: feature.takesText ? text : null,
@@ -189,7 +193,7 @@ export async function runMediaJob(host: JobHost, request: MediaRunRequest): Prom
 			signal: controller.signal,
 			onPhase: (phase) => progress.setPhase(phase),
 			shouldStop: () => !host.isUnloading(),
-			discounted: Boolean(schema?.pricing?.discountPercent),
+			discounted: host.schemas.mayHaveDiscount(slug),
 		});
 		progress.setPhase('saving');
 
@@ -209,17 +213,16 @@ export async function runMediaJob(host: JobHost, request: MediaRunRequest): Prom
 		const placed = await placeholder.replace(result);
 		progress.hide();
 
-		const totalCost = await task.cost;
-		const cost = Number(totalCost) > 0 ? formatCost(totalCost) : '';
+		const cost = await task.cost;
 		const what =
 			feature.output === 'text' ? 'Transcript added.' : saved.length === 1 ? `Saved ${saved[0]?.path ?? ''}.` : `Saved ${saved.length} files.`;
 		const where = placed ? '' : ' The placeholder was gone, so nothing was put in the note.';
-		new Notice(`${what}${cost ? ` Cost: ${cost}.` : ''}${where}`, 8000);
+		new Notice(`${what}${costNotice(cost)}${where}`, 8000);
 		await host.addHistory({
 			at: Date.now(),
 			label: feature.name,
 			model: slug,
-			costUsd: Number(totalCost) || undefined,
+			costUsd: Number(cost.usd) || undefined,
 			files: saved.map((file) => file.path),
 			note: request.target.file.path,
 			taskId: task.taskId,

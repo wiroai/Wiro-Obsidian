@@ -4,7 +4,7 @@ import type { SchemaCache } from '../schema-cache';
 import type { WiroSettings } from '../settings';
 import { markdownToSpeechText } from '../text/speech-text';
 import { priceLine, quote, type PriceQuote } from '../wiro/pricing';
-import { billedParams, composeRunParams, defaultOption, isChoiceParam, sentenceCaseLabel, type ModelSchema, type ParamDef } from '../wiro/schema';
+import { billedParams, composeRunParams, defaultOption, isChoiceParam, pricedExtraParams, sentenceCaseLabel, type ModelSchema, type ParamDef } from '../wiro/schema';
 import { inputStandIn, slotsFor, type SlotName } from '../wiro/slots';
 
 /** The slots shown as quick options in the dialog, per feature. */
@@ -158,6 +158,7 @@ export class RunDialog extends Modal {
 		const params = composeRunParams(this.schema, {
 			text: feature.takesText ? text : null,
 			options: this.values,
+			extra: pricedExtraParams(this.settings.features[this.options.feature].extraParams),
 			files: inputStandIn(this.schema, feature.input),
 		});
 		this.current = this.schema

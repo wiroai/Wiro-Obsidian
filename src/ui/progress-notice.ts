@@ -17,6 +17,7 @@ const PHASE_TEXT: Record<JobPhase, string> = {
 /** A notice that stays up while a task runs, with its phase, the elapsed time and a cancel button. */
 export class ProgressNotice {
 	private readonly notice: Notice;
+	private readonly titleEl: HTMLElement;
 	private readonly statusEl: HTMLElement;
 	private readonly startedAt = Date.now();
 	private readonly timer: number;
@@ -29,7 +30,7 @@ export class ProgressNotice {
 		el.empty();
 		el.addClass('wiro-progress');
 		const text = el.createDiv({ cls: 'wiro-progress-text' });
-		text.createDiv({ cls: 'wiro-progress-title', text: title });
+		this.titleEl = text.createDiv({ cls: 'wiro-progress-title', text: title });
 		this.statusEl = text.createDiv({ cls: 'wiro-progress-status' });
 		const button = el.createEl('button', { cls: 'wiro-progress-cancel', text: 'Cancel' });
 		button.addEventListener('click', (event) => {
@@ -41,6 +42,10 @@ export class ProgressNotice {
 		});
 		this.render();
 		this.timer = window.setInterval(() => this.render(), 1000);
+	}
+
+	setTitle(title: string): void {
+		this.titleEl.setText(title);
 	}
 
 	setPhase(phase: JobPhase): void {

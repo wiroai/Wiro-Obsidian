@@ -79,3 +79,10 @@ test('parseRunDetail counts steps and resolves outputs only when the run ended',
 	assert.equal(failed.chargedUsd, 0.03);
 	assert.equal(failed.token, 'tok');
 });
+
+test('the list price of a run is not its charge', () => {
+	const state = (chargedcost?: string | null) => parseRunDetail({ workflowrun: { status: 'completed', totalcost: '0.42', chargedcost } }, 'tok');
+	assert.equal(state(null).chargedUsd, undefined);
+	assert.equal(state(null).listUsd, 0.42);
+	assert.equal(state('0').chargedUsd, 0);
+});

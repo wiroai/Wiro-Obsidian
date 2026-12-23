@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { formatUsd, matchingRow, priceLine, quote, shortPrice, type PriceRow } from '../src/wiro/pricing';
-import { billedParams, composeRunParams, parsePriceRows, parsePricing, type ModelSchema, type ParamDef } from '../src/wiro/schema';
+import { billedParams, composeRunParams, parsePriceRows, parsePricing, parseToolDetail, type ModelSchema, type ParamDef } from '../src/wiro/schema';
 import { FILE_STAND_IN, inputStandIn } from '../src/wiro/slots';
 import catalogData from '../src/models.json';
 
@@ -91,6 +91,42 @@ test('outputs, discounts, run time and set-when-it-ends', () => {
 	assert.equal(quote({ rows: [] }, {}).label, 'by run time');
 	assert.equal(quote({ rows: [{ price: 0, priceMethod: 'reported-price' }] }, {}).label, 'set when it ends');
 	assert.equal(quote({ rows: [{ price: 0, priceMethod: 'per-run' }] }, {}).label, 'Free');
+});
+
+test('a price per output file counts the files a run makes', () => {
+	const rows: PriceRow[] = [{ inputs: {}, price: 0.059, priceMethod: 'per-output-file' }];
+	const three = { inputImage: ['a.png', 'b.png', 'c.png'] };
+	// One file for each size.
+	assert.equal(quote({ rows }, { ...three, targetSizes: '1024x1024;1920x1080;1080x1920' }).amount?.toFixed(3), '0.177');
+	assert.equal(quote({ rows }, { targetSizes: '1200x628, 1080x1080,' }).amount?.toFixed(3), '0.118');
+	assert.equal(quote({ rows }, { targetSizes: ['1200x628'] }).amount, 0.059);
+	// One file for each input file on a model without a prompt, and one from all of them with a prompt.
+	const converter = parseToolDetail('wiro/image-converter', {
+		tool: [{ dynamicprice: rows, parameters: [{ items: [{ id: 'inputImage', type: 'combinefileinput', required: true }] }] }],
+	});
+	assert.equal(quote(converter?.pricing, three).amount?.toFixed(3), '0.177');
+	assert.equal(quote(converter?.pricing, {}).amount, 0.059);
+	assert.equal(quote({ rows }, three).amount, 0.059);
+	// Kandinsky ImageSR 2.0 takes 8 images at 8K, and Wan 2.7 Image makes at most 4 separate images.
+	const ten = { inputImage: Array.from({ length: 10 }, (_, index) => `${index}.png`) };
+	assert.equal(quote(converter?.pricing, { ...ten, maxSize: '8K' }).amount?.toFixed(3), '0.472');
+	assert.equal(quote(converter?.pricing, { ...ten, maxSize: '4K' }).amount?.toFixed(3), '0.590');
+	assert.equal(quote({ rows }, { samples: 6, enableSequential: 'false' }).amount?.toFixed(3), '0.236');
+	assert.equal(quote({ rows }, { samples: 6, enableSequential: 'true' }).amount?.toFixed(3), '0.354');
+});
+
+test('a discount comes off the short price too, and at 100% a run is free', () => {
+	assert.equal(shortPrice({ rows: nanoBanana, discountPercent: 50 }), 'from $0.017');
+	assert.equal(shortPrice({ rows: [], estimatedUsd: 0.0132, discountPercent: 50 }), 'about $0.0066');
+	const reported: PriceRow[] = [{ price: 0, priceMethod: 'reported-price', note: '$0.14 per 1M tokens.' }];
+	assert.equal(priceLine(quote({ rows: reported, discountPercent: 50 }, {})), 'set when it ends. $0.14 per 1M tokens. A 50% discount comes off.');
+	assert.equal(priceLine(quote({ rows: reported }, {})), 'set when it ends. $0.14 per 1M tokens.');
+	const live: PriceRow[] = [{ price: 0, priceMethod: 'per-realtime-turn', note: '$0.12 per minute.' }];
+	assert.equal(priceLine(quote({ rows: live, discountPercent: 50 }, {})), 'per conversation turn. $0.12 per minute. A 50% discount comes off.');
+	for (const pricing of [{ rows: reported }, { rows: nanoBanana }, { rows: [], estimatedUsd: 0.0023 }]) {
+		assert.equal(shortPrice({ ...pricing, discountPercent: 100 }), 'Free');
+		assert.equal(quote({ ...pricing, discountPercent: 100 }, { resolution: '1K' }).label, 'Free');
+	}
 });
 
 const imageFee = (price: number): PriceRow[] => [{ inputs: {}, price, priceMethod: 'per-output-file', priceInput: 0.01 }];

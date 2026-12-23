@@ -29,6 +29,11 @@ export interface ModelPricing {
 	discountPercent?: number;
 	/** What past runs cost on average, for models billed by run time. */
 	estimatedUsd?: number;
+	/**
+	 * The file parameters of a model without a prompt, such as a converter: a
+	 * run makes one output file for each file in them.
+	 */
+	fileInputs?: string[];
 }
 
 /** The parameters of one model, by its `owner/project` slug. */
@@ -116,7 +121,7 @@ export function parsePriceRows(value: unknown): PriceRow[] {
 export function parsePricing(tool: Record<string, unknown>): ModelPricing {
 	const pricing: ModelPricing = { rows: parsePriceRows(tool.dynamicprice) };
 	const discount = asNumber(isRecord(tool.discount) ? tool.discount.percent : tool.discount);
-	if (discount !== undefined && discount > 0) pricing.discountPercent = discount;
+	if (discount !== undefined && discount > 0 && discount <= 100) pricing.discountPercent = discount;
 	const estimate = asNumber(tool.approximatelycost);
 	if (estimate !== undefined && estimate > 0) pricing.estimatedUsd = estimate;
 	return pricing;
@@ -170,7 +175,9 @@ export function parseToolDetail(slug: string, data: unknown): ModelSchema | null
 			params.push(param);
 		}
 	}
-	const schema: ModelSchema = { slug, params, pricing: parsePricing(tool) };
+	const pricing = parsePricing(tool);
+	if (!params.some((param) => param.id === 'prompt')) pricing.fileInputs = params.filter(isFileParam).map((param) => param.id);
+	const schema: ModelSchema = { slug, params, pricing };
 	const title = asString(tool.title).trim();
 	if (title) schema.title = title;
 	if (Array.isArray(tool.categories)) schema.categories = (tool.categories as unknown[]).map(asString).filter(Boolean);

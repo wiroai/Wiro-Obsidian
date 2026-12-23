@@ -60,7 +60,7 @@ Select a paragraph and turn it into an image, a narration or a short video. Edit
 
 ### Price first, history after
 
-Every dialog and form shows the price for the current options in one line, such as `$0.034 per run` or `$0.018 for 222 characters`, and the run dialogs repeat it on the button. The notice at the end of a run shows what it cost. **Open history** shows the runs from this vault, newest first, with the model, the cost, the saved files and the note, plus the latest tasks on your Wiro AI account.
+Every dialog and form shows the price for the current options in one line, such as `$0.034 per run` or `$0.018 for 222 characters`, and the run dialogs repeat it on the button. A discount that is open to everyone is already taken off. The notice at the end of a run shows what it cost. **Open history** shows the runs from this vault, newest first, with the model, the cost, the saved files and the note, plus the latest tasks on your Wiro AI account.
 
 ![The history panel next to a note](https://raw.githubusercontent.com/wiroai/Wiro-Obsidian/main/docs/screenshots/history.png)
 

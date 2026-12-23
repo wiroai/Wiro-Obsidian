@@ -189,6 +189,7 @@ export async function runMediaJob(host: JobHost, request: MediaRunRequest): Prom
 			signal: controller.signal,
 			onPhase: (phase) => progress.setPhase(phase),
 			shouldStop: () => !host.isUnloading(),
+			discounted: Boolean(schema?.pricing?.discountPercent),
 		});
 		progress.setPhase('saving');
 
@@ -208,7 +209,8 @@ export async function runMediaJob(host: JobHost, request: MediaRunRequest): Prom
 		const placed = await placeholder.replace(result);
 		progress.hide();
 
-		const cost = Number(task.totalCost) > 0 ? formatCost(task.totalCost) : '';
+		const totalCost = await task.cost;
+		const cost = Number(totalCost) > 0 ? formatCost(totalCost) : '';
 		const what =
 			feature.output === 'text' ? 'Transcript added.' : saved.length === 1 ? `Saved ${saved[0]?.path ?? ''}.` : `Saved ${saved.length} files.`;
 		const where = placed ? '' : ' The placeholder was gone, so nothing was put in the note.';
@@ -217,7 +219,7 @@ export async function runMediaJob(host: JobHost, request: MediaRunRequest): Prom
 			at: Date.now(),
 			label: feature.name,
 			model: slug,
-			costUsd: Number(task.totalCost) || undefined,
+			costUsd: Number(totalCost) || undefined,
 			files: saved.map((file) => file.path),
 			note: request.target.file.path,
 			taskId: task.taskId,

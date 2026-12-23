@@ -38,7 +38,10 @@ export interface TaskState {
 	outputs: TaskOutput[];
 	debugOutput: string;
 	debugError: string;
+	/** The list price. */
 	totalCost: string;
+	/** What the wallet paid; empty until Wiro AI books the charge, a moment after the task ends. */
+	chargedCost: string;
 	elapsedSeconds: string;
 }
 
@@ -62,6 +65,7 @@ export interface TaskSummary {
 	slug: string;
 	status: string;
 	pexit: string;
+	/** What the wallet paid, or the list price until the charge is booked. */
 	totalCost: string;
 	createdAt: number;
 	outputs: TaskOutput[];
@@ -185,8 +189,8 @@ export class WiroClient {
 		return data;
 	}
 
-	private post(route: string, body: Record<string, unknown>, authenticated = true): Promise<Record<string, unknown>> {
-		return this.send(route, { json: body }, authenticated);
+	private post(route: string, body: Record<string, unknown>, authenticated = true, timeoutMs?: number): Promise<Record<string, unknown>> {
+		return this.send(route, { json: body }, authenticated, timeoutMs);
 	}
 
 	/** Starts a task: POST /Run/{owner}/{project} (https://wiro.ai/docs/run-a-model). */
@@ -200,8 +204,8 @@ export class WiroClient {
 	}
 
 	/** Reads a task: POST /Task/Detail. Returns null while the task is not listed yet. */
-	async taskDetail(token: string): Promise<TaskState | null> {
-		const data = await this.post('/Task/Detail', { tasktoken: token });
+	async taskDetail(token: string, timeoutMs?: number): Promise<TaskState | null> {
+		const data = await this.post('/Task/Detail', { tasktoken: token }, true, timeoutMs);
 		const task: unknown = Array.isArray(data.tasklist) ? (data.tasklist as unknown[])[0] : undefined;
 		if (!isRecord(task)) return null;
 		return {
@@ -212,6 +216,7 @@ export class WiroClient {
 			debugOutput: asString(task.debugoutput),
 			debugError: asString(task.debugerror),
 			totalCost: asString(task.totalcost),
+			chargedCost: asString(task.chargedcost),
 			elapsedSeconds: asString(task.elapsedseconds),
 		};
 	}
@@ -243,7 +248,7 @@ export class WiroClient {
 				slug: [asString(row.modelslugowner), asString(row.modelslugproject)].filter(Boolean).join('/'),
 				status: asString(row.status),
 				pexit: asString(row.pexit),
-				totalCost: asString(row.totalcost),
+				totalCost: asString(row.chargedcost) || asString(row.totalcost),
 				createdAt: Number(row.createtime) * 1000 || 0,
 				outputs: parseOutputs(row.outputs),
 				debugOutput: asString(row.debugoutput),
